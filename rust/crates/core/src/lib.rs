@@ -1,6 +1,10 @@
 //! Settings, geometry, and models shared by the Windows app.
 //! No Win32 and no pixels. Mirrors Screenstop.Core so both apps read the same files.
 
+mod geom;
+
+pub use geom::*;
+
 /// Writes through a temporary file so a crash never leaves half a document.
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
