@@ -12,6 +12,7 @@ public sealed record HotkeyCombo(bool Alt, bool Shift, bool Control, bool Window
     public const string DefaultFullscreen = "Alt+Shift+1";
     public const string DefaultWindow = "Alt+Shift+2";
     public const string DefaultArea = "Alt+Shift+3";
+    public const string DefaultText = "Alt+Shift+4";
 
     /// <summary>Canonical "Mod+Mod+Key" form, modifiers in fixed order.</summary>
     public string Format()

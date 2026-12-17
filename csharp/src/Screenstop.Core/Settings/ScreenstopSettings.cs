@@ -12,6 +12,14 @@ public enum PreviewPosition
     Right,
 }
 
+/// <summary>Light/dark appearance. System follows the Windows app theme.</summary>
+public enum AppearanceMode
+{
+    System,
+    Light,
+    Dark,
+}
+
 public sealed class ScreenstopSettings
 {
     public const double DefaultQuality = 0.75;
@@ -43,6 +51,11 @@ public sealed class ScreenstopSettings
     public string WindowHotkey { get; set; } = HotkeyCombo.DefaultWindow;
 
     public string AreaHotkey { get; set; } = HotkeyCombo.DefaultArea;
+
+    /// Select a region and copy the text in it (mac "Capture Text").
+    public string TextHotkey { get; set; } = HotkeyCombo.DefaultText;
+
+    public AppearanceMode Appearance { get; set; } = AppearanceMode.System;
 
     /// Shutter sound after a screenshot (mac `playSounds`, defaults to on).
     public bool PlaySounds { get; set; } = true;
@@ -108,6 +121,11 @@ public sealed class ScreenstopSettings
             ExportFormat = ExportFormat.Png;
         }
 
+        if (!Enum.IsDefined(Appearance))
+        {
+            Appearance = AppearanceMode.System;
+        }
+
         FullscreenHotkey = NormalizeHotkey(FullscreenHotkey, HotkeyCombo.DefaultFullscreen);
         WindowHotkey = NormalizeHotkey(WindowHotkey, HotkeyCombo.DefaultWindow);
         AreaHotkey = NormalizeHotkey(AreaHotkey, HotkeyCombo.DefaultArea);
@@ -122,6 +140,12 @@ public sealed class ScreenstopSettings
         if (AreaHotkey == FullscreenHotkey || AreaHotkey == WindowHotkey)
         {
             AreaHotkey = HotkeyCombo.DefaultArea;
+        }
+
+        TextHotkey = NormalizeHotkey(TextHotkey, HotkeyCombo.DefaultText);
+        if (TextHotkey == FullscreenHotkey || TextHotkey == WindowHotkey || TextHotkey == AreaHotkey)
+        {
+            TextHotkey = HotkeyCombo.DefaultText;
         }
     }
 
