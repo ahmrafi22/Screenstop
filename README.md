@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/header-dark.png">
-    <img alt="Screenstop — a native screenshot and annotation tool for Windows" src="assets/brand/header-light.png" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/brand/header-dark.png">
+    <img alt="Screenstop — a native screenshot and annotation tool for Windows" src=".github/brand/header-light.png" width="640">
   </picture>
 </p>
 
@@ -156,7 +156,7 @@ presets, and crash logs — completely untouched on uninstall.
 > it; grab it from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 Full instructions, including silent flags and version bumping, live in
-[`BUILD-AND-INSTALL.md`](BUILD-AND-INSTALL.md).
+[`csharp/BUILD-AND-INSTALL.md`](csharp/BUILD-AND-INSTALL.md).
 
 ---
 
@@ -167,7 +167,7 @@ if you want to build the installer.
 
 ```powershell
 git clone https://github.com/ahmrafi22/Screenstop.git
-cd Screenstop
+cd Screenstop/csharp
 
 # restore + build + test
 powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -187,6 +187,7 @@ powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1
 ### Project layout
 
 ```
+csharp/
 Screenstop.sln
 build.ps1                    restore + build + test
 installer/
@@ -199,7 +200,7 @@ src/
   Screenstop.Rendering/      SkiaSharp annotation, background, blur rendering
 tests/
   Screenstop.Core.Tests/     xUnit tests
-assets/brand/                logo, marks, and palette
+../.github/brand/            logo, marks, and palette
 ```
 
 The dependency graph is strictly one-directional:

@@ -6,6 +6,6 @@ obj/
 TestResults/
 artifacts/
 publish/
-installer/dist/
-installer/Output/
+**/installer/dist/
+**/installer/Output/
 .agent/

@@ -1,6 +1,6 @@
 # Building and installing Screenstop (Windows)
 
-Everything below is run from the repository root — the folder containing
+Everything below is run from the `csharp/` folder, the one containing
 `Screenstop.sln`.
 
 ---
