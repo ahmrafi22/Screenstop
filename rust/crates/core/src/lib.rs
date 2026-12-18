@@ -2,8 +2,10 @@
 //! No Win32 and no pixels. Mirrors Screenstop.Core so both apps read the same files.
 
 mod geom;
+mod hotkey;
 
 pub use geom::*;
+pub use hotkey::*;
 
 /// Writes through a temporary file so a crash never leaves half a document.
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
