@@ -4,10 +4,12 @@
 mod geom;
 mod hotkey;
 mod naming;
+mod settings;
 
 pub use geom::*;
 pub use hotkey::*;
 pub use naming::*;
+pub use settings::*;
 
 /// Writes through a temporary file so a crash never leaves half a document.
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
