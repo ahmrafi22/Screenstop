@@ -4,12 +4,14 @@
 mod background;
 mod geom;
 mod hotkey;
+mod layout;
 mod naming;
 mod settings;
 
 pub use background::*;
 pub use geom::*;
 pub use hotkey::*;
+pub use layout::*;
 pub use naming::*;
 pub use settings::*;
 
