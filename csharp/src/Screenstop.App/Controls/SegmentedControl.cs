@@ -38,7 +38,10 @@ internal sealed class SegmentedControl : Border
             };
             button.Click += (_, _) =>
             {
-                if (button.IsChecked == true)
+                // Clicking the selected segment again must not clear it.
+                bool changed = !Equals(SelectedTag, tag);
+                Select(tag, raise: false);
+                if (changed)
                 {
                     SelectionChanged?.Invoke(tag);
                 }

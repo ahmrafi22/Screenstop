@@ -30,47 +30,54 @@ internal sealed class InspectorSection : ContentControl
 
         var root = new StackPanel();
 
-        _header.Height = 38;
+        _header.Height = 36;
         _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+        var titleText = new TextBlock
+        {
+            Text = title,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        titleText.SetResourceReference(TextBlock.ForegroundProperty, "Sd.Text");
+
         var titleButton = new Button
         {
-            Content = new TextBlock
-            {
-                Text = title,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = (Brush)Application.Current.Resources["Sd.SectionText"],
-                HorizontalAlignment = HorizontalAlignment.Left,
-            },
-            Style = (Style)Application.Current.Resources["Sd.GhostButton"],
+            Content = titleText,
+            Background = Brushes.Transparent,
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Cursor = Cursors.Hand,
+            Focusable = false,
+            Template = PlainButton(),
         };
         titleButton.Click += (_, _) => SetExpanded(!_expanded);
 
+        var chevron = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M0,0 L4,4 L8,0"),
+            StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 8,
+            Height = 5,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = _chevron,
+        };
+        chevron.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Sd.TextMuted");
+
         var chevronButton = new Button
         {
-            Content = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse("M0,0 L4,4.5 L8,0"),
-                Stroke = (Brush)Application.Current.Resources["Sd.TextMuted"],
-                StrokeThickness = 1.4,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                Width = 8,
-                Height = 5,
-                SnapsToDevicePixels = true,
-                RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = _chevron,
-            },
-            Style = (Style)Application.Current.Resources["Sd.GhostButton"],
-            Padding = new Thickness(7),
+            Content = chevron,
+            Background = Brushes.Transparent,
+            Padding = new Thickness(8),
             Cursor = Cursors.Hand,
+            Focusable = false,
+            Template = PlainButton(),
         };
         chevronButton.Click += (_, _) => SetExpanded(!_expanded);
 
@@ -80,17 +87,33 @@ internal sealed class InspectorSection : ContentControl
         _header.Children.Add(chevronButton);
 
         _body.Content = content;
+        _body.Margin = new Thickness(0, 0, 0, 8);
 
         root.Children.Add(_header);
         root.Children.Add(_body);
-        root.Children.Add(new Border
-        {
-            Height = 1,
-            Background = (Brush)Application.Current.Resources["Sd.BorderSoft"],
-            Margin = new Thickness(0, 2, 0, 0),
-        });
 
-        Content = root;
+        // Grouped-inset card, as in iOS Settings.
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(12, 2, 10, 2),
+            Margin = new Thickness(0, 0, 0, 10),
+            Child = root,
+        };
+        card.SetResourceReference(Border.BackgroundProperty, "Sd.BgRaised");
+
+        Content = card;
+    }
+
+    private static ControlTemplate PlainButton()
+    {
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        return new ControlTemplate(typeof(Button)) { VisualTree = border };
     }
 
     /// <summary>

@@ -86,7 +86,6 @@ internal sealed class PillSliderRow : UserControl
         {
             Text = label,
             FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
             Foreground = (Brush)Application.Current.Resources["Sd.Text"],
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0, 0, 0),
@@ -250,8 +249,7 @@ internal sealed class PillSliderRow : UserControl
     private static void SetRing(Border ring, Border pill, bool on)
     {
         var accent = (Brush)Application.Current.Resources["Sd.Accent"];
-        var border = (Brush)Application.Current.Resources["Sd.Border"];
         ring.BorderBrush = on ? accent : Brushes.Transparent;
-        pill.BorderBrush = on ? accent : border;
+        pill.BorderBrush = on ? accent : Brushes.Transparent;
     }
 }
