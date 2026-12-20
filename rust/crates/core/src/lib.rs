@@ -1,6 +1,7 @@
 //! Settings, geometry, and models shared by the Windows app.
 //! No Win32 and no pixels. Mirrors Screenstop.Core so both apps read the same files.
 
+mod annotation;
 mod background;
 mod geom;
 mod hotkey;
@@ -8,6 +9,7 @@ mod layout;
 mod naming;
 mod settings;
 
+pub use annotation::*;
 pub use background::*;
 pub use geom::*;
 pub use hotkey::*;
