@@ -3,6 +3,7 @@
 
 mod annotation;
 mod background;
+mod editor;
 mod geom;
 mod hotkey;
 mod layout;
@@ -11,6 +12,7 @@ mod settings;
 
 pub use annotation::*;
 pub use background::*;
+pub use editor::*;
 pub use geom::*;
 pub use hotkey::*;
 pub use layout::*;
