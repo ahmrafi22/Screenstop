@@ -2,6 +2,8 @@
 
 mod gdi;
 mod image;
+mod monitor;
 
 pub use gdi::capture_rect;
 pub use image::RgbaImage;
+pub use monitor::{cursor_pos, monitor_at, monitors, virtual_bounds, Monitor};
