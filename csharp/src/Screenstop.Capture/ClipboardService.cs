@@ -43,6 +43,33 @@ public static class ClipboardService
         }
     }
 
+    public static void SetText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        const uint CfUnicodeText = 13;
+        byte[] bytes = System.Text.Encoding.Unicode.GetBytes(text + "\0");
+
+        if (!TryOpenClipboard(out int attempts))
+        {
+            throw new InvalidOperationException($"Could not open the clipboard after {attempts} attempts.");
+        }
+
+        try
+        {
+            if (!NativeMethods.EmptyClipboard())
+            {
+                throw new InvalidOperationException("Could not clear the clipboard.");
+            }
+
+            SetDataBlock(CfUnicodeText, bytes);
+        }
+        finally
+        {
+            NativeMethods.CloseClipboard();
+        }
+    }
+
     private static bool TryOpenClipboard(out int attempts)
     {
         for (attempts = 1; attempts <= 20; attempts++)

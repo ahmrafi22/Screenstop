@@ -11,6 +11,28 @@ namespace Screenstop.App.Preview;
 
 internal static class BitmapSourceConverter
 {
+    /// Full-resolution decode with sidecar edits applied.
+    public static BitmapSource? FromFileComposited(string path)
+    {
+        try
+        {
+            using var bitmap = AnnotationExport.LoadComposited(path);
+            if (bitmap is null)
+            {
+                return null;
+            }
+
+            using var bgra = bitmap.ColorType == SKColorType.Bgra8888 ? null : bitmap.Copy(SKColorType.Bgra8888);
+            var source = ToBitmapSource(bgra ?? bitmap);
+            source.Freeze();
+            return source;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static BitmapSource? FromFile(string path, int maxDimension)
     {
         try
