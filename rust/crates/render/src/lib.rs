@@ -2,8 +2,10 @@
 //! `Pixmap` is premultiplied.
 
 mod paint;
+mod text;
 
 pub use paint::*;
+pub use text::{Face, Typeface};
 pub use tiny_skia;
 
 use image::codecs::jpeg::JpegEncoder;
