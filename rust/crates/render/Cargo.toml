@@ -1,0 +1,12 @@
+[package]
+name = "screenstop-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+screenstop-core = { path = "../core" }
+screenstop-capture = { path = "../capture" }
+tiny-skia.workspace = true
+ttf-parser.workspace = true
+image.workspace = true
