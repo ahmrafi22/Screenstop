@@ -1,9 +1,11 @@
 //! Annotation, background, and file encoding. `RgbaImage` is straight alpha,
 //! `Pixmap` is premultiplied.
 
+mod compose;
 mod paint;
 mod text;
 
+pub use compose::*;
 pub use paint::*;
 pub use text::{Face, Typeface};
 pub use tiny_skia;
