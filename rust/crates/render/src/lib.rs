@@ -1,10 +1,12 @@
 //! Annotation, background, and file encoding. `RgbaImage` is straight alpha,
 //! `Pixmap` is premultiplied.
 
+mod annotate;
 mod compose;
 mod paint;
 mod text;
 
+pub use annotate::{draw_annotations, flatten, text_rect};
 pub use compose::*;
 pub use paint::*;
 pub use text::{Face, Typeface};
@@ -14,7 +16,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder};
 use screenstop_capture::RgbaImage;
-use screenstop_core::ExportFormat;
+use screenstop_core::{AnnotationDocument, ExportFormat};
 use tiny_skia::Pixmap;
 
 pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
@@ -54,6 +56,23 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<RgbaImage, String> {
     let decoded = image::load_from_memory(bytes).map_err(|err| err.to_string())?.into_rgba8();
     let (width, height) = decoded.dimensions();
     RgbaImage::new(width, height, decoded.into_raw())
+}
+
+/// The image with its saved sidecar (annotations and background) applied.
+pub fn load_composited(path: &std::path::Path, fonts: &Typeface) -> Result<RgbaImage, String> {
+    let image = decode(path)?;
+    Ok(match AnnotationDocument::load(path) {
+        Some(document) if document.has_content() => render_document(&image, &document, fonts),
+        _ => image,
+    })
+}
+
+pub fn render_document(image: &RgbaImage, document: &AnnotationDocument, fonts: &Typeface) -> RgbaImage {
+    let annotated = flatten(image, &document.annotations, fonts);
+    match &document.background {
+        Some(background) if background.has_renderable_content() => compose(&annotated, background, fonts),
+        _ => annotated,
+    }
 }
 
 pub fn to_pixmap(image: &RgbaImage) -> Pixmap {
