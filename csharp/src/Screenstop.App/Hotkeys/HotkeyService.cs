@@ -32,6 +32,7 @@ public sealed class HotkeyService : IDisposable
             CaptureMode.Fullscreen => settings.FullscreenHotkey,
             CaptureMode.Window => settings.WindowHotkey,
             CaptureMode.Area => settings.AreaHotkey,
+            CaptureMode.Text => settings.TextHotkey,
             _ => null,
         };
 
@@ -78,6 +79,7 @@ public sealed class HotkeyService : IDisposable
             (CaptureMode.Fullscreen, settings.FullscreenHotkey),
             (CaptureMode.Window, settings.WindowHotkey),
             (CaptureMode.Area, settings.AreaHotkey),
+            (CaptureMode.Text, settings.TextHotkey),
         };
 
         foreach (var (mode, comboText) in bindings)

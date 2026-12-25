@@ -56,7 +56,10 @@ internal sealed class CaptureCoordinator
                 RunWindowPick();
                 break;
             case CaptureMode.Area:
-                RunAreaSelection();
+                RunAreaSelection(copyText: false);
+                break;
+            case CaptureMode.Text:
+                RunAreaSelection(copyText: true);
                 break;
         }
     }
@@ -122,7 +125,7 @@ internal sealed class CaptureCoordinator
         });
     }
 
-    private void RunAreaSelection()
+    private void RunAreaSelection(bool copyText)
     {
         var monitor = MonitorEnumerator.GetFocusedMonitor();
         if (monitor is null)
@@ -156,7 +159,9 @@ internal sealed class CaptureCoordinator
                 dispatcher.Invoke(() =>
                 {
                     TraceLog.Write("area: on UI thread, showing overlay");
-                    rect = AreaSelectionController.Pick(monitor);
+                    rect = AreaSelectionController.Pick(monitor, captured, copyText
+                        ? "Select text to copy  \u00B7  Esc to cancel"
+                        : "Drag to capture  \u00B7  Shift square  \u00B7  Space move  \u00B7  C copy colour  \u00B7  Esc cancel");
                     TraceLog.Write("area: overlay closed");
                 });
 
@@ -180,6 +185,14 @@ internal sealed class CaptureCoordinator
                 if (!captured.ExtractSubset(crop, new SKRectI(offsetX, offsetY, offsetX + region.Width, offsetY + region.Height)))
                 {
                     NotifyUi("Capture failed", "Could not extract selection.");
+                    return;
+                }
+
+                if (copyText)
+                {
+                    string text = await TextRecognizer.RecognizeAsync(crop);
+                    TraceLog.Write($"text capture: {text.Length} characters");
+                    dispatcher.Invoke(() => { TextRecognition.Deliver(text); });
                     return;
                 }
 
