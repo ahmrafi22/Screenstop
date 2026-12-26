@@ -35,19 +35,28 @@ internal sealed class CountdownOverlay : Window
         _number = new TextBlock
         {
             Foreground = Brushes.White,
-            FontSize = 160,
-            FontWeight = FontWeights.Bold,
+            FontSize = 88,
+            FontWeight = FontWeights.SemiBold,
+            FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _number.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        Content = new Grid
         {
-            BlurRadius = 30,
-            ShadowDepth = 0,
-            Opacity = 0.6,
+            Children =
+            {
+                new Border
+                {
+                    Width = 176,
+                    Height = 176,
+                    CornerRadius = new CornerRadius(88),
+                    Background = new SolidColorBrush(Color.FromArgb(215, 28, 28, 30)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    Child = _number,
+                },
+            },
         };
-
-        Content = new Grid { Children = { _number } };
     }
 
     /// Runs a countdown of <paramref name="seconds"/> on the focused monitor.

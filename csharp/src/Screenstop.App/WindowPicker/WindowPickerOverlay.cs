@@ -16,7 +16,8 @@ internal sealed class WindowPickerOverlay : Window
 
     private readonly Canvas _root;
     private readonly Rectangle _ring;
-    private readonly TextBlock _titleLabel;
+    private readonly Border _titleLabel;
+    private readonly TextBlock _titleText;
 
     private WindowInfo? _hovered;
 
@@ -48,48 +49,59 @@ internal sealed class WindowPickerOverlay : Window
         {
             Width = layout.Width,
             Height = layout.Height,
-            Fill = new SolidColorBrush(Color.FromArgb(45, 0, 0, 0)),
+            Fill = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)),
             IsHitTestVisible = false,
         };
         _root.Children.Add(dim);
 
         _ring = new Rectangle
         {
-            Stroke = new SolidColorBrush(Color.FromRgb(47, 128, 237)),
+            Stroke = new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)),
             StrokeThickness = 3,
+            Fill = new SolidColorBrush(Color.FromArgb(56, 0x0A, 0x84, 0xFF)),
+            RadiusX = 10,
+            RadiusY = 10,
             Visibility = Visibility.Collapsed,
             IsHitTestVisible = false,
         };
         _root.Children.Add(_ring);
 
-        _titleLabel = new TextBlock
+        _titleText = new TextBlock
         {
             Foreground = Brushes.White,
             FontSize = 12,
-            Padding = new Thickness(6, 3, 6, 3),
-            Background = new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)),
-            Visibility = Visibility.Collapsed,
-            IsHitTestVisible = false,
+            FontWeight = FontWeights.SemiBold,
+            MaxWidth = 420,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
+        _titleLabel = Capsule(_titleText);
+        _titleLabel.Visibility = Visibility.Collapsed;
         _root.Children.Add(_titleLabel);
 
-        var hint = new TextBlock
+        var hint = Capsule(new TextBlock
         {
-            Text = "Click a window to capture it  ·  Esc to cancel",
+            Text = "Click a window to capture it  \u00B7  Esc to cancel",
             Foreground = Brushes.White,
-            FontSize = 14,
-            Padding = new Thickness(10, 6, 10, 6),
-            Background = new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)),
-            IsHitTestVisible = false,
-        };
-        Canvas.SetLeft(hint, (layout.Width - 300) / 2);
-        Canvas.SetTop(hint, 14);
+            FontSize = 13,
+        });
+        hint.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Canvas.SetLeft(hint, (layout.Width - hint.DesiredSize.Width) / 2);
+        Canvas.SetTop(hint, 20);
         _root.Children.Add(hint);
 
         MouseMove += OnMouseMove;
         MouseLeftButtonDown += OnMouseLeftButtonDown;
         PreviewKeyDown += OnPreviewKeyDown;
     }
+
+    private static Border Capsule(UIElement child) => new()
+    {
+        Background = new SolidColorBrush(Color.FromArgb(225, 28, 28, 30)),
+        CornerRadius = new CornerRadius(15),
+        Padding = new Thickness(14, 6, 14, 7),
+        IsHitTestVisible = false,
+        Child = child,
+    };
 
     public WindowInfo? RunModal()
     {
@@ -163,8 +175,8 @@ internal sealed class WindowPickerOverlay : Window
         Canvas.SetTop(_ring, y);
         _ring.Visibility = Visibility.Visible;
 
-        _titleLabel.Text = _hovered.Title;
-        double labelY = y - 24;
+        _titleText.Text = _hovered.Title;
+        double labelY = y - 34;
         if (labelY < 2)
         {
             labelY = y + height + 4;
