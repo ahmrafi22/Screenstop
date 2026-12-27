@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Screenstop.App.Capture;
 using Screenstop.App.Editor;
 using Screenstop.App.Infrastructure;
+using Screenstop.App.Pin;
 using Screenstop.Capture;
 using Screenstop.Core.Annotations;
 using Screenstop.Core.Background;
@@ -133,17 +134,17 @@ internal sealed class PreviewPanelPresenter
         double heightDip;
         if (_window.IsCollapsed)
         {
-            widthDip = 140;
-            heightDip = 40;
+            widthDip = 180;
+            heightDip = 72;
         }
         else
         {
             int cardCount = Math.Min(_stack.Items.Count, VisibleCapacity(monitor, scaleY));
             cardCount = Math.Max(cardCount, 1);
-            widthDip = PreviewPanelWindow.CardWidthDip + 16;
+            widthDip = PreviewPanelWindow.CardWidthDip + (2 * PreviewPanelWindow.ShadowPaddingDip);
             heightDip = cardCount * PreviewPanelWindow.CardHeightDip
                 + Math.Max(0, cardCount - 1) * PreviewPanelWindow.CardSpacingDip
-                + 16;
+                + (2 * PreviewPanelWindow.ShadowPaddingDip);
         }
 
         int widthPhys = (int)Math.Round(widthDip * scaleX);
@@ -180,7 +181,7 @@ internal sealed class PreviewPanelPresenter
         foreach (var entry in _stack.Items)
         {
             // Composited so the card reflects any saved annotation edits.
-            cards.Add((entry, BitmapSourceConverter.FromFileComposited(entry.ImagePath, 320)));
+            cards.Add((entry, BitmapSourceConverter.FromFileComposited(entry.ImagePath, 480)));
         }
 
         _window.SetPeekCount(_stack.Items.Count);
@@ -256,6 +257,49 @@ internal sealed class PreviewPanelPresenter
             case CardAction.Close:
                 DismissPreview();
                 break;
+            case CardAction.Pin:
+                Pin(entry);
+                break;
+            case CardAction.CopyText:
+                CopyText(entry);
+                break;
+        }
+    }
+
+    /// Floats the capture above other windows. The pin holds its own copy of
+    /// the pixels, so the card and its staging file can go.
+    private void Pin(PreviewEntry entry)
+    {
+        var image = BitmapSourceConverter.FromFileComposited(entry.ImagePath);
+        if (image is null)
+        {
+            ReportFailure("Could not load the image.");
+            return;
+        }
+
+        PinWindow.Show(image, _targetMonitor);
+        DismissPreview();
+    }
+
+    private async void CopyText(PreviewEntry entry)
+    {
+        try
+        {
+            string text = await Task.Run(async () =>
+            {
+                using var bitmap = AnnotationExport.LoadComposited(entry.ImagePath)
+                    ?? throw new InvalidOperationException("Could not load the image.");
+                return await TextRecognizer.RecognizeAsync(bitmap);
+            });
+
+            if (TextRecognition.Deliver(text))
+            {
+                DismissPreview();
+            }
+        }
+        catch (Exception ex)
+        {
+            ReportFailure($"Copy Text failed: {ex.Message}");
         }
     }
 
@@ -266,6 +310,13 @@ internal sealed class PreviewPanelPresenter
     /// </summary>
     private void DismissPreview()
     {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(DismissPreview);
+            return;
+        }
+
         _autoCloseTimer?.Stop();
         _window?.ClearError();
         _window?.HidePanel();
@@ -279,7 +330,7 @@ internal sealed class PreviewPanelPresenter
     private void ReportFailure(string message)
     {
         TraceLog.Write($"preview action failed: {message}");
-        _window?.ShowError(message);
+        Application.Current?.Dispatcher.BeginInvoke(() => _window?.ShowError(message));
     }
 
     private void Save(PreviewEntry entry)
@@ -326,6 +377,7 @@ internal sealed class PreviewPanelPresenter
                 File.WriteAllBytes(path, bytes);
 
                 TraceLog.Write($"panel: saved {path}");
+                Hud.Show("Saved", Path.GetFileName(path));
                 Remove(entry);
                 DismissPreview();
             }
@@ -397,6 +449,7 @@ internal sealed class PreviewPanelPresenter
 
                 ClipboardService.SetImage(bitmap);
                 TraceLog.Write("panel: copied to clipboard");
+                Hud.Show("Copied");
                 Remove(entry);
                 DismissPreview();
             }
@@ -437,6 +490,7 @@ internal sealed class PreviewPanelPresenter
                 }
 
                 TraceLog.Write("panel: copied compressed JPG");
+                Hud.Show("Copied", "Compressed JPEG");
                 DismissPreview();
             }
             catch (Exception ex)

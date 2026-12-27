@@ -18,10 +18,12 @@ namespace Screenstop.App.Preview;
 /// and center action pills, laid out by the user's OverlayCardLayout.
 internal sealed class PreviewPanelWindow : Window
 {
-    internal const double CardWidthDip = 165;
-    internal const double CardHeightDip = 124;
-    internal const double CardSpacingDip = 15;
-    internal const double CardRadius = 16;
+    internal const double CardWidthDip = 212;
+    internal const double CardHeightDip = 148;
+    internal const double CardSpacingDip = 12;
+    internal const double CardRadius = 14;
+    /// Transparent margin around the cards so their shadow is not clipped.
+    internal const double ShadowPaddingDip = 18;
     internal const double SlideOffsetDip = CardWidthDip + 76;
 
     private static readonly Typeface IconTypeface = new(
@@ -51,6 +53,7 @@ internal sealed class PreviewPanelWindow : Window
         ShowInTaskbar = false;
         ResizeMode = ResizeMode.NoResize;
         Title = "ScreenstopPreviewPanel";
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
 
         _cardsPanel = new StackPanel { Orientation = Orientation.Vertical };
 
@@ -94,7 +97,7 @@ internal sealed class PreviewPanelWindow : Window
             Child = _errorText,
         };
 
-        var root = new Grid();
+        var root = new Grid { Margin = new Thickness(ShadowPaddingDip) };
         root.Children.Add(_cardsPanel);
         root.Children.Add(new StackPanel
         {
@@ -139,6 +142,20 @@ internal sealed class PreviewPanelWindow : Window
     }
 
     public event Action? CollapsedChanged;
+
+    /// <summary>Shows the hover controls without a pointer (self-test only).</summary>
+    internal void RevealHover()
+    {
+        foreach (var card in _cardsPanel.Children.OfType<Border>())
+        {
+            if (card.Child is Grid content && content.Children[^1] is FrameworkElement overlay)
+            {
+                overlay.Visibility = Visibility.Visible;
+                overlay.BeginAnimation(OpacityProperty, null);
+                overlay.Opacity = 1;
+            }
+        }
+    }
 
     public void SetPeekCount(int count)
     {
@@ -207,9 +224,9 @@ internal sealed class PreviewPanelWindow : Window
             child.RenderTransform = translate;
             child.Opacity = 0;
 
-            var slide = new DoubleAnimation(0, TimeSpan.FromSeconds(0.3))
+            var slide = new DoubleAnimation(0, TimeSpan.FromSeconds(0.42))
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 },
             };
             var fade = new DoubleAnimation(1, TimeSpan.FromSeconds(0.22));
             translate.BeginAnimation(TranslateTransform.XProperty, slide);
@@ -223,23 +240,28 @@ internal sealed class PreviewPanelWindow : Window
         OverlayCardLayout layout,
         bool dockRight)
     {
-        // The card is a fixed 4:3 while captures are usually 16:9, so filling
-        // would crop the capture's edges off. Fit the whole thing instead and
-        // let the backdrop carry the letterbox.
+        // Captures rarely match the card's shape, so fit the whole image and
+        // let the backdrop carry the letterbox instead of cropping edges off.
         var image = new Image
         {
             Source = thumbnail,
             Stretch = Stretch.Uniform,
         };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 
         var hoverOverlay = BuildHoverOverlay(entry, thumbnail, layout);
         hoverOverlay.Opacity = 0;
         hoverOverlay.Visibility = Visibility.Collapsed;
 
-        var content = new Grid();
+        // Clip to the inner rounded rectangle; ClipToBounds alone is square.
+        const double inner = CardRadius - 3;
+        var content = new Grid
+        {
+            Clip = new RectangleGeometry(new Rect(0, 0, CardWidthDip - 6, CardHeightDip - 6), inner, inner),
+        };
         content.Children.Add(new System.Windows.Shapes.Rectangle
         {
-            Fill = new SolidColorBrush(Color.FromArgb(72, 0, 0, 0)),
+            Fill = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2E)),
             IsHitTestVisible = false,
         });
         content.Children.Add(image);
@@ -248,9 +270,9 @@ internal sealed class PreviewPanelWindow : Window
         var card = new Border
         {
             CornerRadius = new CornerRadius(CardRadius),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            ClipToBounds = false,
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(3),
+            Background = Brushes.White,
             Width = CardWidthDip,
             Height = CardHeightDip,
             Margin = new Thickness(0, 0, 0, CardSpacingDip),
@@ -258,17 +280,12 @@ internal sealed class PreviewPanelWindow : Window
             Effect = new DropShadowEffect
             {
                 Color = Colors.Black,
-                Opacity = 0.32,
-                BlurRadius = 22,
-                ShadowDepth = 6,
+                Opacity = 0.34,
+                BlurRadius = 24,
+                ShadowDepth = 7,
                 Direction = 270,
             },
-            Child = new Border
-            {
-                CornerRadius = new CornerRadius(CardRadius - 0.5),
-                ClipToBounds = true,
-                Child = content,
-            },
+            Child = content,
         };
 
         card.MouseEnter += (_, _) =>
@@ -282,6 +299,14 @@ internal sealed class PreviewPanelWindow : Window
             var fade = new DoubleAnimation(0, TimeSpan.FromSeconds(0.18));
             fade.Completed += (_, _) => hoverOverlay.Visibility = Visibility.Collapsed;
             hoverOverlay.BeginAnimation(OpacityProperty, fade);
+        };
+
+        card.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Middle)
+            {
+                ActionRequested?.Invoke(entry, CardAction.Close);
+            }
         };
 
         card.MouseLeftButtonDown += (_, e) =>
@@ -361,9 +386,9 @@ internal sealed class PreviewPanelWindow : Window
 
         var button = new Button
         {
-            Width = 26,
-            Height = 26,
-            Margin = new Thickness(10),
+            Width = 28,
+            Height = 28,
+            Margin = new Thickness(8),
             HorizontalAlignment = horizontal,
             VerticalAlignment = vertical,
             ToolTip = action.Value.Help(),
@@ -398,9 +423,9 @@ internal sealed class PreviewPanelWindow : Window
         var border = new FrameworkElementFactory(typeof(Border));
         border.Name = "PART_Chrome";
         border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(232, 255, 255, 255)));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(14));
         border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        border.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromArgb(38, 0, 0, 0)));
+        border.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromArgb(28, 0, 0, 0)));
         border.SetValue(Border.EffectProperty, new DropShadowEffect
         {
             Color = Colors.Black,
@@ -439,7 +464,8 @@ internal sealed class PreviewPanelWindow : Window
     {
         var pill = new Button
         {
-            Margin = new Thickness(0, 3, 0, 3),
+            Margin = new Thickness(0, 2.5, 0, 2.5),
+            MinWidth = 78,
             HorizontalAlignment = HorizontalAlignment.Center,
             Cursor = Cursors.Hand,
             Focusable = false,
@@ -471,10 +497,10 @@ internal sealed class PreviewPanelWindow : Window
         var border = new FrameworkElementFactory(typeof(Border));
         border.Name = "PART_Chrome";
         border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(228, 255, 255, 255)));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(13));
         border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         border.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromArgb(34, 0, 0, 0)));
-        border.SetValue(Border.PaddingProperty, new Thickness(15, 7, 15, 7));
+        border.SetValue(Border.PaddingProperty, new Thickness(14, 4, 14, 5));
         border.SetValue(Border.EffectProperty, new DropShadowEffect
         {
             Color = Colors.Black,

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Screenstop.Core.Background;
 
 /// Actions placeable on the floating preview card (mac `OverlayCardAction`
-/// parity, minus cloud/pin which are out of Windows v1 scope).
+/// parity, minus cloud). New values go at the end so saved layouts stay valid.
 public enum CardAction
 {
     Copy,
@@ -13,6 +13,8 @@ public enum CardAction
     View,
     Delete,
     Close,
+    Pin,
+    CopyText,
 }
 
 public static class CardActionExtensions
@@ -26,6 +28,8 @@ public static class CardActionExtensions
         CardAction.View => "View",
         CardAction.Delete => "Delete",
         CardAction.Close => "Dismiss",
+        CardAction.Pin => "Pin",
+        CardAction.CopyText => "Copy Text",
         _ => action.ToString(),
     };
 
@@ -38,6 +42,8 @@ public static class CardActionExtensions
         CardAction.View => "Open in Explorer",
         CardAction.Delete => "Delete screenshot",
         CardAction.Close => "Dismiss preview",
+        CardAction.Pin => "Pin on top of other windows",
+        CardAction.CopyText => "Recognize text and copy it",
         _ => action.ToString(),
     };
 
@@ -51,6 +57,8 @@ public static class CardActionExtensions
         CardAction.View => "\uE890",       // View
         CardAction.Delete => "\uE74D",     // Delete
         CardAction.Close => "\uE711",      // Cancel
+        CardAction.Pin => "\uE718",        // Pin
+        CardAction.CopyText => "\uE8D2",   // Font / text
         _ => "\uE711",
     };
 }
@@ -69,9 +77,9 @@ public sealed class OverlayCardLayout : IEquatable<OverlayCardLayout>
 
     public CardAction? BottomTrailing { get; set; } = CardAction.View;
 
-    public List<CardAction> Center { get; set; } = [CardAction.Copy, CardAction.Save];
+    public List<CardAction> Center { get; set; } = [CardAction.Copy, CardAction.Save, CardAction.Pin];
 
-    public List<CardAction> Hidden { get; set; } = [CardAction.Compress];
+    public List<CardAction> Hidden { get; set; } = [CardAction.Compress, CardAction.CopyText];
 
     public static OverlayCardLayout Default => new();
 
