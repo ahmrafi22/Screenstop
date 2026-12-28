@@ -5,7 +5,12 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Screenstop.App.Infrastructure;
+using Screenstop.App.Pin;
+using Screenstop.App.Theming;
+using Screenstop.Capture;
 using Screenstop.Core.Annotations;
 using Screenstop.Rendering;
 using SkiaSharp;
@@ -54,14 +59,13 @@ internal sealed class AnnotationEditorWindow : Window
     public AnnotationEditorWindow(string imagePath)
     {
         _sourcePath = imagePath;
-        Title = "Screenstop — Annotate";
-        Width = 1100;
-        Height = 760;
-        MinWidth = 720;
-        MinHeight = 440;
+        Title = "Screenstop Markup";
+        Width = 1180;
+        Height = 780;
+        MinWidth = 960;
+        MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = FindAppBrush("Sd.Bg");
-        Foreground = FindAppBrush("Sd.Text");
+        Theme.Style(this, "Sd.Bg", "Sd.BgRaised");
 
         if (!File.Exists(imagePath) || !_canvas.LoadImage(imagePath))
         {
@@ -83,7 +87,6 @@ internal sealed class AnnotationEditorWindow : Window
         _zoomLabel = new TextBlock
         {
             Text = ZoomText(_canvas.ZoomLevel),
-            Foreground = FindAppBrush("Sd.Text"),
             VerticalAlignment = VerticalAlignment.Center,
             MinWidth = 46,
             TextAlignment = TextAlignment.Center,
@@ -105,9 +108,7 @@ internal sealed class AnnotationEditorWindow : Window
             MinWidth = 120,
             MaxWidth = 420,
             Padding = new Thickness(8, 5, 8, 5),
-            Background = new SolidColorBrush(Color.FromArgb(242, 255, 255, 255)),
-            BorderBrush = FindAppBrush("Sd.Border"),
-            BorderThickness = new Thickness(1),
+            Background = FindAppBrush("Sd.Glass"),
             VerticalContentAlignment = VerticalAlignment.Top,
             Visibility = Visibility.Collapsed,
         };
@@ -125,15 +126,16 @@ internal sealed class AnnotationEditorWindow : Window
         // Floating hint chip in the lower-left corner of the image area.
         var hintChip = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(200, 41, 41, 41)),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 4, 10, 4),
-            Margin = new Thickness(12, 0, 0, 12),
+            Background = new SolidColorBrush(Color.FromArgb(200, 28, 28, 30)),
+            CornerRadius = new CornerRadius(13),
+            Padding = new Thickness(12, 5, 12, 6),
+            Margin = new Thickness(14, 0, 0, 14),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Bottom,
             Child = _hintLabel,
             IsHitTestVisible = false,
         };
+        _hintLabel.Foreground = Brushes.White;
 
         // Crop confirmation bar: appears after dragging a region.
         var applyCropButton = MakeTextButton("Apply", "Cut the image to this region", (_, _) => ApplyPendingCrop());
@@ -153,22 +155,21 @@ internal sealed class AnnotationEditorWindow : Window
 
         _cropConfirmBar = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(230, 41, 41, 41)),
-            BorderBrush = FindAppBrush("Sd.Border"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12, 6, 12, 6),
+            CornerRadius = new CornerRadius(19),
+            Padding = new Thickness(16, 4, 5, 4),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, 16),
+            Margin = new Thickness(0, 0, 0, 58),
             Child = cropRow,
             Visibility = Visibility.Collapsed,
         };
+        _cropConfirmBar.SetResourceReference(Border.BackgroundProperty, "Sd.Glass");
 
         _canvasHost.Children.Add(_canvas);
         _canvasHost.Children.Add(_textOverlay);
         _canvasHost.Children.Add(hintChip);
         _canvasHost.Children.Add(_cropConfirmBar);
+        _canvasHost.Children.Add(BuildZoomControls());
 
         // Keep the top toolbar in sync when the sidebar picks a tool.
         _sidebar = new EditorSidebar(_canvas, new AnnotationPresetStore());
@@ -176,6 +177,7 @@ internal sealed class AnnotationEditorWindow : Window
 
         var inspectorPanel = BuildInspectorPanel();
 
+        _canvasHost.ClipToBounds = true;
         var body = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(inspectorPanel, Dock.Right);
         body.Children.Add(inspectorPanel);
@@ -206,20 +208,21 @@ internal sealed class AnnotationEditorWindow : Window
         column.Children.Add(_sidebar);
         column.Children.Add(backgroundInspector);
 
-        return new Border
+        var panel = new Border
         {
-            Width = 300,
-            Background = FindAppBrush("Sd.BgRaised"),
-            BorderBrush = FindAppBrush("Sd.BorderSoft"),
+            Width = 308,
             BorderThickness = new Thickness(1, 0, 0, 0),
             Child = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Padding = new Thickness(12, 6, 12, 18),
+                Padding = new Thickness(12, 12, 6, 8),
                 Content = column,
             },
         };
+        panel.SetResourceReference(Border.BackgroundProperty, "Sd.Bg");
+        panel.SetResourceReference(Border.BorderBrushProperty, "Sd.BorderSoft");
+        return panel;
     }
 
     private void OnStartCrop(object sender, RoutedEventArgs e)
@@ -271,57 +274,147 @@ internal sealed class AnnotationEditorWindow : Window
         }
     }
 
-    /// Builds the top chrome: tool strip | colors | history | zoom | commit.
+    /// Builds the top chrome: history | Markup tool capsule | actions.
     private UIElement BuildToolbar()
     {
-        var toolsPanel = new Border
+        var capsule = new Border
         {
-            Background = FindAppBrush("Sd.Panel"),
-            BorderBrush = FindAppBrush("Sd.BorderSoft"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(4, 3, 4, 3),
+            CornerRadius = new CornerRadius(20),
+            Padding = new Thickness(4),
             Child = _toolButtons,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-
+        capsule.SetResourceReference(Border.BackgroundProperty, "Sd.Panel");
         BuildToolButtons();
 
-        var exportButton = MakeTextButton("Export…", "Export a flattened PNG copy", OnExport);
-        var saveButton = MakeSaveButton();
-        var closeButton = MakeIconButton(UiGlyph.Close, "Close", (_, _) => Close());
-        var cropButton = MakeTextButton("Crop", "Crop the image (drag a region, then Apply)", OnStartCrop);
+        var history = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        history.Children.Add(_undoButton);
+        history.Children.Add(_redoButton);
 
-        var zoomOutButton = MakeTextButton("−", "Zoom out (Ctrl+− or mouse wheel)", (_, _) => _canvas.ZoomOut());
-        var zoomInButton = MakeTextButton("+", "Zoom in (Ctrl++ or mouse wheel)", (_, _) => _canvas.ZoomIn());
-        var fitButton = MakeTextButton("Fit", "Fit to window (Ctrl+0)", (_, _) => _canvas.ResetZoom());
-        zoomOutButton.Margin = new Thickness(0, 0, 2, 0);
-        zoomInButton.Margin = new Thickness(0, 0, 2, 0);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(MakeIconButton(UiGlyph.Crop, "Crop (drag a region, then Apply)", OnStartCrop));
+        actions.Children.Add(MakeIconButton(UiGlyph.Copy, "Copy image (Ctrl+C)", (_, _) => CopyImage()));
+        actions.Children.Add(MakeIconButton(UiGlyph.Pin, "Pin on top of other windows", (_, _) => PinImage()));
+        actions.Children.Add(MakeIconButton(UiGlyph.Text, "Copy the text in this image", (_, _) => CopyImageText()));
+        var export = MakeTextButton("Export\u2026", "Export a flattened PNG copy", OnExport);
+        export.Margin = new Thickness(8, 0, 0, 0);
+        actions.Children.Add(export);
+        actions.Children.Add(MakeSaveButton());
 
-        // Right-aligned commit cluster stays pinned even when tools wrap.
-        var rightCluster = new StackPanel
+        var grid = new Grid { Margin = new Thickness(12, 9, 12, 9) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(capsule, 1);
+        Grid.SetColumn(actions, 2);
+        grid.Children.Add(history);
+        grid.Children.Add(capsule);
+        grid.Children.Add(actions);
+
+        var bar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
+        bar.SetResourceReference(Border.BackgroundProperty, "Sd.BgRaised");
+        bar.SetResourceReference(Border.BorderBrushProperty, "Sd.BorderSoft");
+        return bar;
+    }
+
+    /// Floating zoom capsule in the corner of the canvas.
+    private UIElement BuildZoomControls()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var zoomOut = MakeIconButton("\uE738", "Zoom out (Ctrl+\u2212 or Ctrl+wheel)", (_, _) => _canvas.ZoomOut());
+        var zoomIn = MakeIconButton("\uE710", "Zoom in (Ctrl++ or Ctrl+wheel)", (_, _) => _canvas.ZoomIn());
+        var fit = MakeTextButton("Fit", "Fit to window (Ctrl+0)", (_, _) => _canvas.ResetZoom());
+        fit.SetResourceReference(StyleProperty, "Sd.GhostButton");
+        row.Children.Add(zoomOut);
+        row.Children.Add(_zoomLabel);
+        row.Children.Add(zoomIn);
+        row.Children.Add(fit);
+
+        var capsule = new Border
         {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(19),
+            Padding = new Thickness(4),
+            Margin = new Thickness(0, 0, 14, 12),
             HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Child = row,
         };
-        foreach (var element in new UIElement[] { Sep(), cropButton, exportButton, saveButton, Sep(), zoomOutButton, _zoomLabel, zoomInButton, fitButton, Sep(), _undoButton, _redoButton, closeButton })
+        capsule.SetResourceReference(Border.BackgroundProperty, "Sd.Glass");
+        return capsule;
+    }
+
+    private SKBitmap? Flatten()
+    {
+        CommitTextSession();
+        return _canvas.FullBitmap is null
+            ? null
+            : AnnotationRenderer.Render(_canvas.FullBitmap, _canvas.ToDocument());
+    }
+
+    private void CopyImage()
+    {
+        try
         {
-            rightCluster.Children.Add(element);
+            using var image = Flatten();
+            if (image is null)
+            {
+                return;
+            }
+
+            ClipboardService.SetImage(image);
+            FlashHint("Copied to the clipboard");
+        }
+        catch (Exception ex)
+        {
+            FlashHint($"Copy failed: {ex.Message}");
+        }
+    }
+
+    private void PinImage()
+    {
+        try
+        {
+            byte[]? bytes = _canvas.FullBitmap is null ? null : EncodePng();
+            if (bytes is null)
+            {
+                return;
+            }
+
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            PinWindow.Show(image);
+        }
+        catch (Exception ex)
+        {
+            FlashHint($"Pin failed: {ex.Message}");
+        }
+    }
+
+    private async void CopyImageText()
+    {
+        CommitTextSession();
+        if (_canvas.FullBitmap is null)
+        {
+            return;
         }
 
-        var leftCluster = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        leftCluster.Children.Add(toolsPanel);
-
-        var dock = new DockPanel
+        try
         {
-            Margin = new Thickness(10, 8, 10, 8),
-            LastChildFill = false,
-        };
-        DockPanel.SetDock(rightCluster, Dock.Right);
-        dock.Children.Add(rightCluster);
-        dock.Children.Add(leftCluster);
-        return dock;
+            // Read the image as it looks now, so anything pixelated or
+            // blurred stays unreadable here too.
+            using var copy = Flatten();
+            string text = await TextRecognizer.RecognizeAsync(copy!);
+            TextRecognition.Deliver(text);
+        }
+        catch (Exception ex)
+        {
+            FlashHint($"Copy Text failed: {ex.Message}");
+        }
     }
 
     private void BuildToolButtons()
@@ -351,6 +444,7 @@ internal sealed class AnnotationEditorWindow : Window
                 Tag = tool,
             };
             toggle.Click += (_, _) => ActivateTool(tool);
+            System.Windows.Automation.AutomationProperties.SetName(toggle, tool.Title());
             _toolToggles[tool] = toggle;
             _toolButtons.Children.Add(toggle);
         }
@@ -386,8 +480,6 @@ internal sealed class AnnotationEditorWindow : Window
         AnnotationTool.Blur => "Drag over an area to blur it",
         _ => string.Empty,
     };
-
-    private static Border Sep() => new() { Style = (Style)FindAppResource("Sd.VSeparator"), VerticalAlignment = VerticalAlignment.Center };
 
     private Button MakeSaveButton()
     {
@@ -520,7 +612,7 @@ internal sealed class AnnotationEditorWindow : Window
                 FontSize = 14,
             },
             ToolTip = tooltip,
-            Padding = new Thickness(7, 4, 7, 4),
+            Padding = new Thickness(8, 5, 8, 5),
             Margin = new Thickness(0, 0, 2, 0),
         };
         button.Click += onClick;
@@ -562,7 +654,12 @@ internal sealed class AnnotationEditorWindow : Window
 
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
 
-        if (ctrl && e.Key == Key.Z)
+        if (ctrl && e.Key == Key.C)
+        {
+            CopyImage();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.Z)
         {
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
@@ -724,6 +821,10 @@ internal static class UiGlyph
     public const string Redo = "\uE7A6";
     public const string Save = "\uE74E";
     public const string Close = "\uE711";
+    public const string Crop = "\uE7A8";
+    public const string Copy = "\uE8C8";
+    public const string Pin = "\uE718";
+    public const string Text = "\uE8D2";
 }
 
 /// Small vector icons for the annotation tools (stroke follows the host
@@ -800,7 +901,13 @@ internal static class ToolIcon
         });
     }
 
-    public static FrameworkElement Ellipse() => Host(16, 16, StrokedEllipse(12.5, 9.5));
+    public static FrameworkElement Ellipse()
+    {
+        var ellipse = StrokedEllipse(12.5, 9.5);
+        Canvas.SetLeft(ellipse, (16 - 12.5) / 2);
+        Canvas.SetTop(ellipse, (16 - 9.5) / 2);
+        return Host(16, 16, ellipse);
+    }
 
     private static System.Windows.Shapes.Ellipse StrokedEllipse(double width, double height)
     {
@@ -841,10 +948,10 @@ internal static class ToolIcon
             Text = "1",
             FontSize = 8.5,
             FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x20)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        digit.SetResourceReference(TextBlock.ForegroundProperty, "Sd.BgRaised");
 
         return Host(16, 16, new Grid
         {
@@ -876,6 +983,7 @@ internal static class ToolIcon
         var dot = new System.Windows.Shapes.Ellipse { Width = 2.4, Height = 2.4 };
         Canvas.SetLeft(dot, cx - 1.2);
         Canvas.SetTop(dot, cy - 1.2);
+        dot.SetBinding(System.Windows.Shapes.Ellipse.FillProperty, ForegroundOfHost);
         return dot;
     }
 

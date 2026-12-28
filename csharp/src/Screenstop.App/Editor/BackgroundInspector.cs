@@ -33,15 +33,7 @@ internal sealed class BackgroundInspector : UserControl
         _settings = canvas.Background?.Clone() ?? new BackgroundSettings();
         _wallpaperStore.Reload();
 
-        Background = Brush("Sd.BgRaised");
-        _root.Children.Add(BuildPresetSection());
-        _root.Children.Add(BuildStyleSection());
-        _root.Children.Add(BuildLayoutSection());
-        _root.Children.Add(BuildShadowSection());
-        _root.Children.Add(BuildCameraSection());
-        _root.Children.Add(BuildBlurSection());
-        _root.Children.Add(BuildBorderSection());
-        _root.Children.Add(BuildWatermarkSection());
+        Background = Brushes.Transparent;
         Content = _root;
         Refresh();
     }
@@ -61,7 +53,7 @@ internal sealed class BackgroundInspector : UserControl
 
     private UIElement BuildPresetSection()
     {
-        var section = Section("Presets");
+        var section = Section("Background Presets");
 
         var box = new ComboBox { Style = (Style)Application.Current.Resources["Sd.ComboBox"] };
         box.Items.Add(new ComboBoxItem { Content = "None", Tag = null });
@@ -745,17 +737,10 @@ internal sealed class BackgroundInspector : UserControl
 
     private UIElement BuildBorderSection()
     {
-        var section = Section("Border");
-
-        var enable = new CheckBox
-        {
-            Content = "Enable border",
-            IsChecked = _settings.Border.IsEnabled,
-            Margin = new Thickness(0, 0, 0, 6),
-        };
+        var enable = new SwitchToggle { IsChecked = _settings.Border.IsEnabled };
+        var section = Section("Border", enable);
         enable.Checked += (_, _) => { _settings.Border.IsEnabled = true; Apply(); Refresh(); };
         enable.Unchecked += (_, _) => { _settings.Border.IsEnabled = false; Apply(); Refresh(); };
-        section.Children.Add(enable);
 
         section.Children.Add(Picker("Style",
             Enum.GetValues<BorderStyle>().Select(s => s.Title()).ToArray(),
@@ -825,17 +810,10 @@ internal sealed class BackgroundInspector : UserControl
 
     private UIElement BuildWatermarkSection()
     {
-        var section = Section("Watermark");
-
-        var enable = new CheckBox
-        {
-            Content = "Enable watermark",
-            IsChecked = _settings.Watermark.IsEnabled,
-            Margin = new Thickness(0, 0, 0, 6),
-        };
+        var enable = new SwitchToggle { IsChecked = _settings.Watermark.IsEnabled };
+        var section = Section("Watermark", enable);
         enable.Checked += (_, _) => { _settings.Watermark.IsEnabled = true; Apply(); Refresh(); };
         enable.Unchecked += (_, _) => { _settings.Watermark.IsEnabled = false; Apply(); Refresh(); };
-        section.Children.Add(enable);
 
         var text = new TextBox
         {
@@ -935,7 +913,6 @@ internal sealed class BackgroundInspector : UserControl
             body.Tag = null;
             var section = new InspectorSection(header.Title, body)
             {
-                Margin = new Thickness(0, 0, 0, 10),
                 IsExpanded = !_collapsed.Contains(header.Title),
                 Accessory = header.Accessory,
             };
@@ -1122,15 +1099,15 @@ internal sealed class BackgroundInspector : UserControl
             // A cool tinted field, the way the reference inspector tints the
             // position pad so it reads as a canvas rather than a plain box.
             dc.DrawRoundedRectangle(
-                new SolidColorBrush(Color.FromRgb(0xF0, 0xF5, 0xFD)),
-                new Pen(new SolidColorBrush(Color.FromRgb(0xDD, 0xE6, 0xF5)), 1),
+                Brush("Sd.FieldFill"),
+                new Pen(Brush("Sd.BorderSoft"), 1),
                 new Rect(0.5, 0.5, w - 1, h - 1), 8, 8);
 
             var geometry = new ProgressiveBlurGeometry(
                 new RectD(0, 0, w, h), _settings, BlurCoordinateOrigin.TopLeft);
             var focus = new Point(geometry.Focus.X, geometry.Focus.Y);
 
-            var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(24, 0x20, 0x2A, 0x36)), 1);
+            var gridPen = new Pen(Brush("Sd.BorderSoft"), 1);
             dc.DrawLine(gridPen, new Point(w / 2, 1), new Point(w / 2, h - 1));
             dc.DrawLine(gridPen, new Point(1, h / 2), new Point(w - 1, h / 2));
 

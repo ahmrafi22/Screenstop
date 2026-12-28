@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Screenstop.App.Controls;
@@ -15,7 +14,6 @@ internal sealed class EditorSidebar : UserControl
     private const string AddGlyph = "\uE710";
     private readonly AnnotationCanvas _canvas;
     private readonly AnnotationPresetStore _presetStore;
-    private readonly Dictionary<AnnotationTool, ToggleButton> _toolButtons = new();
     private readonly StackPanel _styleSection = new();
     private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
     private readonly ComboBox _presetBox = new();
@@ -28,14 +26,13 @@ internal sealed class EditorSidebar : UserControl
     {
         _canvas = canvas;
         _presetStore = presetStore;
-        Width = 276;
+        Width = 284;
 
         // The owning inspector supplies the scroll viewer and the panel chrome,
         // so this contributes content only - a nested ScrollViewer here would
         // fight the outer one and clip the sections.
         var stack = new StackPanel();
-        stack.Children.Add(Section("Preset", BuildPresetRow()));
-        stack.Children.Add(Section("Tools", BuildToolsSection()));
+        stack.Children.Add(Section("Markup Preset", BuildPresetRow()));
         stack.Children.Add(_styleSection);
         Content = stack;
         _canvas.ToolChanged += RefreshAllSelections;
@@ -49,11 +46,7 @@ internal sealed class EditorSidebar : UserControl
         RefreshAllSelections();
     }
 
-    public void RefreshAllSelections()
-    {
-        foreach (var (tool, button) in _toolButtons) button.IsChecked = tool == _canvas.ActiveTool;
-        RefreshStyleSection();
-    }
+    public void RefreshAllSelections() => RefreshStyleSection();
 
     private UIElement BuildPresetRow()
     {
@@ -72,39 +65,6 @@ internal sealed class EditorSidebar : UserControl
         row.Children.Add(_presetBox); row.Children.Add(remove); row.Children.Add(add);
         root.Children.Add(row);
         return root;
-    }
-
-    private UIElement BuildToolsSection()
-    {
-        var section = new StackPanel();
-        var surface = new Border
-        {
-            Background = Brush("Sd.Panel"), BorderBrush = Brush("Sd.BorderSoft"), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(9), Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4),
-        };
-        var grid = new UniformGrid { Columns = 6 };
-        foreach (var (tool, icon) in new[]
-        {
-            (AnnotationTool.Select, ToolIcon.SelectCursor()), (AnnotationTool.Rectangle, ToolIcon.Rectangle()),
-            (AnnotationTool.FilledRectangle, ToolIcon.FilledRectangle()), (AnnotationTool.Ellipse, ToolIcon.Ellipse()),
-            (AnnotationTool.Line, ToolIcon.Line()), (AnnotationTool.Arrow, ToolIcon.Arrow()),
-            (AnnotationTool.Freehand, ToolIcon.Freehand()), (AnnotationTool.NumberedCircle, ToolIcon.StepMarker()),
-            (AnnotationTool.Text, ToolIcon.Text()), (AnnotationTool.Highlight, ToolIcon.Highlight()),
-            (AnnotationTool.Pixelate, ToolIcon.Pixelate()), (AnnotationTool.Blur, ToolIcon.Blur()),
-        })
-        {
-            var button = new ToggleButton
-            {
-                Style = (Style)Application.Current.Resources["Sd.ToolToggle"], Content = icon, ToolTip = tool.Title(),
-                Height = 31, Margin = new Thickness(1), Tag = tool,
-            };
-            button.Click += (_, _) => ToolPicked?.Invoke(tool);
-            _toolButtons[tool] = button;
-            grid.Children.Add(button);
-        }
-        surface.Child = grid;
-        section.Children.Add(surface);
-        return section;
     }
 
     private void RefreshStyleSection()
@@ -323,6 +283,7 @@ internal sealed class EditorSidebar : UserControl
             ShowInTaskbar = false,
             Background = Brush("Sd.BgRaised"),
             Foreground = Brush("Sd.Text"),
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
         };
         var box = new TextBox { Text = "My preset", Margin = new Thickness(0, 8, 0, 14) };
         box.SelectAll();

@@ -355,7 +355,8 @@ internal sealed class AnnotationCanvas : SKElement
     {
         var canvas = e.Surface.Canvas;
         // Neutral desaturated ground (mac AnnoTheme.neutralSolid dark: white*0.16).
-        canvas.Clear(new SKColor(41, 41, 41));
+        var ground = Theming.Theme.Color("Sd.Canvas");
+        canvas.Clear(new SKColor(ground.R, ground.G, ground.B));
 
         if (_fullBitmap is null)
         {
