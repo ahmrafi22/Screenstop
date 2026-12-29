@@ -2,383 +2,394 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Screenstop.App.Controls;
 using Screenstop.App.Infrastructure;
+using Screenstop.App.Theming;
 using Screenstop.Core.Background;
 using Screenstop.Core.Settings;
 
 namespace Screenstop.App.Settings;
 
-/// Preferences window rebuilt to match the mac Settings layout (sidebar +
-/// grouped inset panes) with every customizable setting ported from iOS.
-/// Edits a copy of the settings and applies them atomically on Save through
-/// the onSave callback, so the app layer decides what to reload.
+/// Preferences, laid out like Apple's Settings: a sidebar with tinted icon
+/// tiles and grouped inset lists. Changes apply as soon as they are made.
 internal sealed class SettingsWindow : Window
 {
-    private enum Pane { General, Screenshots, Overlay, About }
+    internal enum Pane { General, Capture, Overlay, About }
 
     private readonly ScreenstopSettings _settings;
     private readonly Action<ScreenstopSettings> _onSave;
     private readonly OverlayCardLayoutStore _cardLayoutStore = new();
+    private readonly ScrollViewer _scroller = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+    };
 
-    private readonly ContentControl _contentHost;
     private readonly Dictionary<Pane, UIElement> _panes = new();
-    private Pane _currentPane = Pane.General;
-
-    // General
-    private readonly TextBlock _exportFolderDisplay;
-    private string _exportDirectoryPath;
-    private readonly SwitchToggle _saveButtonUsesFolder;
-    private readonly SwitchToggle _launchAtLogin;
-    private readonly SwitchToggle _playSounds;
-    private readonly SwitchToggle _showTrayIcon;
-    private readonly SwitchToggle _includeAppWindows;
-
-    // Screenshots
-    private readonly HotkeyRecorderBox _fullscreenHotkey;
-    private readonly HotkeyRecorderBox _windowHotkey;
-    private readonly HotkeyRecorderBox _areaHotkey;
-    private readonly ComboBox _selfTimer;
-    private readonly SwitchToggle _lowResPreview;
-    private readonly SwitchToggle _afterShowOverlay;
-    private readonly SwitchToggle _afterCopy;
-    private readonly SwitchToggle _afterSave;
-    private readonly SwitchToggle _afterAnnotate;
-    private readonly ComboBox _format;
-    private readonly Slider _quality;
-    private readonly TextBlock _qualityLabel;
-    private readonly UIElement _qualityRow;
-    private readonly TextBox _fileNamePattern;
-
-    // Overlay
-    private readonly ComboBox _previewPosition;
-    private readonly ComboBox _autoClose;
-    private readonly SwitchToggle _closeAfterDragging;
+    private readonly Dictionary<Pane, ToggleButton> _sidebarItems = new();
     private readonly Dictionary<string, ComboBox> _cardSlots = new();
+    private readonly List<(HotkeyRecorderBox Box, Func<string> Current)> _recorders = new();
+    private readonly DispatcherTimer _saveTimer;
+    private bool _building = true;
 
     public SettingsWindow(ScreenstopSettings settings, Action<ScreenstopSettings> onSave)
     {
         _settings = settings;
         _onSave = onSave;
-        _exportDirectoryPath = settings.ExportDirectoryPath;
 
-        Title = "Settings";
-        Width = 760;
-        Height = 560;
-        MinWidth = 640;
+        Title = "Screenstop Settings";
+        Width = 780;
+        Height = 600;
+        MinWidth = 680;
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
-        Background = Brush("Sd.Bg");
-        Foreground = Brush("Sd.Text");
+        Theme.Style(this);
 
-        _exportFolderDisplay = new TextBlock
+        // Typing and dragging produce a stream of changes; write once it settles.
+        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _saveTimer.Tick += (_, _) => Commit();
+        Closing += (_, _) =>
         {
-            Text = AbbreviatedPath(ResolveExportDirectory(settings)),
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            if (_saveTimer.IsEnabled)
+            {
+                Commit();
+            }
         };
-        _saveButtonUsesFolder = new SwitchToggle { IsChecked = settings.EffectiveSaveButtonUsesFolder };
-        _launchAtLogin = new SwitchToggle { IsChecked = LaunchAtLogin.IsEnabled() };
-        _playSounds = new SwitchToggle { IsChecked = settings.PlaySounds };
-        _showTrayIcon = new SwitchToggle { IsChecked = settings.ShowTrayIcon };
-        _includeAppWindows = new SwitchToggle { IsChecked = settings.IncludeAppWindowsInCaptures };
 
-        _fullscreenHotkey = new HotkeyRecorderBox(settings.FullscreenHotkey);
-        _windowHotkey = new HotkeyRecorderBox(settings.WindowHotkey);
-        _areaHotkey = new HotkeyRecorderBox(settings.AreaHotkey);
-        _selfTimer = BuildCombo(new[] { "Off", "3 seconds", "5 seconds", "10 seconds" }, DelayIndex(settings.CaptureDelaySeconds));
-        _lowResPreview = new SwitchToggle { IsChecked = settings.LowResolutionEditorPreview };
-        _afterShowOverlay = new SwitchToggle { IsChecked = settings.AfterCaptureShowOverlay };
-        _afterCopy = new SwitchToggle { IsChecked = settings.AutoCopy };
-        _afterSave = new SwitchToggle { IsChecked = settings.AutoSave };
-        _afterAnnotate = new SwitchToggle { IsChecked = settings.AfterCaptureAnnotate };
-        _format = BuildCombo(new[] { "PNG", "JPEG" }, settings.ExportFormat == ExportFormat.Jpeg ? 1 : 0);
+        _panes[Pane.General] = BuildGeneralPane();
+        _panes[Pane.Capture] = BuildCapturePane();
+        _panes[Pane.Overlay] = BuildOverlayPane();
+        _panes[Pane.About] = BuildAboutPane();
 
-        _qualityLabel = new TextBlock
-        {
-            Text = QualityText(settings.CompressionQuality),
-            VerticalAlignment = VerticalAlignment.Center,
-            Width = 40,
-            TextAlignment = TextAlignment.Right,
-        };
-        _quality = new Slider
-        {
-            Minimum = ScreenstopSettings.MinQuality,
-            Maximum = ScreenstopSettings.MaxQuality,
-            Value = settings.CompressionQuality,
-            TickFrequency = 0.05,
-            IsSnapToTickEnabled = true,
-            VerticalAlignment = VerticalAlignment.Center,
-            Style = (Style)Application.Current.Resources["Sd.Slider"],
-        };
-        _quality.ValueChanged += (_, _) => _qualityLabel.Text = QualityText(_quality.Value);
-        _qualityRow = SliderRow("Compression quality", _quality, _qualityLabel,
-            "Lower values produce smaller files with reduced image quality.");
-
-        _fileNamePattern = new TextBox
-        {
-            Text = settings.FileNamePattern,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        Placeholder.SetText(_fileNamePattern, "Screenstop-{timestamp}");
-
-        _previewPosition = BuildCombo(new[] { "Bottom left", "Bottom right" }, settings.PreviewPosition == PreviewPosition.Left ? 0 : 1);
-        _autoClose = BuildCombo(new[] { "Never", "5 seconds", "10 seconds", "30 seconds", "60 seconds" }, AutoCloseIndex(settings.PreviewAutoCloseSeconds));
-        _closeAfterDragging = new SwitchToggle { IsChecked = settings.PreviewCloseAfterDragging };
-
-        _contentHost = new ContentControl();
-        BuildPanes();
         Content = BuildLayout();
         ShowPane(Pane.General);
+        _building = false;
 
-        _format.SelectionChanged += (_, _) =>
-            _qualityRow.Visibility = _format.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-        _qualityRow.Visibility = _format.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && Keyboard.FocusedElement is not HotkeyRecorderBox)
+            {
+                Close();
+            }
+        };
+    }
+
+    private void Changed()
+    {
+        if (_building)
+        {
+            return;
+        }
+
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void Commit()
+    {
+        _saveTimer.Stop();
+        try
+        {
+            _onSave(_settings);
+
+            // Saving normalizes the settings (a duplicate shortcut falls back
+            // to its default), so show what is actually in effect.
+            foreach (var (box, current) in _recorders)
+            {
+                if (!box.IsKeyboardFocused)
+                {
+                    box.Text = current();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            TraceLog.Write($"settings save failed: {ex}");
+            MessageBox.Show(this, $"Could not save settings:\n{ex.Message}", "Screenstop", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     // ---------------------------------------------------------------- layout
 
     private UIElement BuildLayout()
     {
-        var sidebar = new ListBox
-        {
-            Width = 190,
-            Background = Brush("Sd.BgRaised"),
-            BorderThickness = new Thickness(0, 0, 1, 0),
-            BorderBrush = Brush("Sd.BorderSoft"),
-            Padding = new Thickness(8, 12, 8, 12),
-        };
-        AddSidebarItem(sidebar, Pane.General, "\uE713", "General");
-        AddSidebarItem(sidebar, Pane.Screenshots, "\uEB9F", "Screenshots");
-        AddSidebarItem(sidebar, Pane.Overlay, "\uE737", "Overlay");
-        AddSidebarItem(sidebar, Pane.About, "\uE946", "About");
-        sidebar.SelectionChanged += (_, _) =>
-        {
-            if (sidebar.SelectedItem is ListBoxItem { Tag: Pane pane })
-            {
-                ShowPane(pane);
-            }
-        };
+        var items = new StackPanel { Margin = new Thickness(10, 12, 10, 12) };
+        items.Children.Add(SidebarItem(Pane.General, "\uE713", Color.FromRgb(0x8E, 0x8E, 0x93), "General"));
+        items.Children.Add(SidebarItem(Pane.Capture, "\uE722", Color.FromRgb(0x00, 0x7A, 0xFF), "Capture"));
+        items.Children.Add(SidebarItem(Pane.Overlay, "\uE737", Color.FromRgb(0xAF, 0x52, 0xDE), "Preview Card"));
+        items.Children.Add(SidebarItem(Pane.About, "\uE946", Color.FromRgb(0x34, 0xC7, 0x59), "About"));
 
-        var saveButton = new Button
-        {
-            Content = "Save",
-            Style = (Style)Application.Current.Resources["Sd.AccentButton"],
-            Padding = new Thickness(22, 6, 22, 6),
-            Margin = new Thickness(0, 0, 8, 0),
-            IsDefault = true,
-        };
-        saveButton.Click += OnSaveClicked;
-
-        var cancelButton = new Button
-        {
-            Content = "Cancel",
-            Style = (Style)Application.Current.Resources["Sd.Button"],
-            Padding = new Thickness(22, 6, 22, 6),
-            IsCancel = true,
-        };
-
-        var buttons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(16, 0, 16, 14),
-        };
-        buttons.Children.Add(saveButton);
-        buttons.Children.Add(cancelButton);
-
-        var right = new DockPanel();
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        right.Children.Add(buttons);
-        right.Children.Add(_contentHost);
+        var sidebar = new Border { Width = 196, Child = items }.Themed(Border.BackgroundProperty, "Sd.Sidebar");
 
         var root = new DockPanel();
         DockPanel.SetDock(sidebar, Dock.Left);
         root.Children.Add(sidebar);
-        root.Children.Add(right);
+        root.Children.Add(_scroller);
         return root;
     }
 
-    private void AddSidebarItem(ListBox sidebar, Pane pane, string glyph, string title)
+    private ToggleButton SidebarItem(Pane pane, string glyph, Color tint, string title)
     {
-        var label = new StackPanel { Orientation = Orientation.Horizontal };
-        label.Children.Add(new TextBlock
+        var tile = new Border
         {
-            Text = glyph,
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 15,
-            VerticalAlignment = VerticalAlignment.Center,
+            Width = 24,
+            Height = 24,
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(tint),
             Margin = new Thickness(0, 0, 10, 0),
-        });
-        label.Children.Add(new TextBlock
-        {
-            Text = title,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+            Child = Symbol(glyph, 13, Brushes.White),
+        };
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        label.Children.Add(tile);
+        label.Children.Add(new TextBlock { Text = title, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
 
-        var item = new ListBoxItem
+        var item = new ToggleButton
         {
             Content = label,
-            Tag = pane,
-            Padding = new Thickness(10, 7, 10, 7),
-            IsSelected = pane == _currentPane,
+            Margin = new Thickness(0, 1, 0, 1),
+            Focusable = true,
+            Cursor = Cursors.Hand,
+            Template = SidebarTemplate(),
         };
-        sidebar.Items.Add(item);
+        item.SetResourceReference(ForegroundProperty, "Sd.Text");
+        item.Click += (_, _) => ShowPane(pane);
+        _sidebarItems[pane] = item;
+        return item;
     }
 
-    private void ShowPane(Pane pane)
+    private static ControlTemplate SidebarTemplate()
     {
-        _currentPane = pane;
-        _contentHost.Content = new ScrollViewer
+        var border = new FrameworkElementFactory(typeof(Border)) { Name = "Chrome" };
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetValue(Border.PaddingProperty, new Thickness(8, 6, 8, 6));
+        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        border.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+
+        var template = new ControlTemplate(typeof(ToggleButton)) { VisualTree = border };
+        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Sd.Panel"), "Chrome"));
+        template.Triggers.Add(hover);
+        var selected = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
+        selected.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Sd.PanelPressed"), "Chrome"));
+        template.Triggers.Add(selected);
+        return template;
+    }
+
+    internal void ShowPane(Pane pane)
+    {
+        foreach (var (key, item) in _sidebarItems)
         {
-            Content = _panes[pane],
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Padding = new Thickness(0, 0, 12, 0),
-        };
-    }
+            item.IsChecked = key == pane;
+        }
 
-    private void BuildPanes()
-    {
-        _panes[Pane.General] = BuildGeneralPane();
-        _panes[Pane.Screenshots] = BuildScreenshotsPane();
-        _panes[Pane.Overlay] = BuildOverlayPane();
-        _panes[Pane.About] = BuildAboutPane();
+        _scroller.Content = _panes[pane];
+        _scroller.ScrollToTop();
     }
 
     // ---------------------------------------------------------------- panes
 
     private UIElement BuildGeneralPane()
     {
-        var stack = PaneStack();
+        var stack = PaneStack("General");
 
-        var chooseFolder = new Button
+        var appearance = new SegmentedControl(
+            ("System", AppearanceMode.System),
+            ("Light", AppearanceMode.Light),
+            ("Dark", AppearanceMode.Dark))
         {
-            Content = "Choose Folder…",
-            Style = (Style)Application.Current.Resources["Sd.Button"],
-            Padding = new Thickness(12, 3, 12, 3),
+            Width = 210,
         };
-        chooseFolder.Click += OnBrowseFolder;
-        var useDefault = new Button
+        appearance.Select(_settings.Appearance, raise: false);
+        appearance.SelectionChanged += tag =>
         {
-            Content = "Use Default",
-            Style = (Style)Application.Current.Resources["Sd.Button"],
-            Padding = new Thickness(12, 3, 12, 3),
-            Margin = new Thickness(8, 0, 0, 0),
+            if (tag is AppearanceMode mode)
+            {
+                _settings.Appearance = mode;
+                Theme.Apply(mode);
+                Changed();
+            }
         };
-        useDefault.Click += (_, _) =>
+        stack.Children.Add(Group(null, null, Row("Appearance", null, appearance)));
+
+        var folder = new TextBlock
         {
-            _exportDirectoryPath = string.Empty;
-            _exportFolderDisplay.Text = AbbreviatedPath(SettingsStore.DefaultExportDirectoryPath);
-        };
+            Text = AbbreviatedPath(ResolveExportDirectory(_settings)),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 250,
+        }.Themed(TextBlock.ForegroundProperty, "Sd.TextMuted");
 
-        var folderButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 2) };
-        folderButtons.Children.Add(chooseFolder);
-        folderButtons.Children.Add(useDefault);
+        var choose = LinkButton("Choose…", () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = "Choose Save Location",
+                InitialDirectory = Directory.Exists(ResolveExportDirectory(_settings))
+                    ? ResolveExportDirectory(_settings)
+                    : SettingsStore.DefaultExportDirectoryPath,
+            };
+            if (dialog.ShowDialog(this) == true)
+            {
+                _settings.ExportDirectoryPath = dialog.FolderName;
+                folder.Text = AbbreviatedPath(dialog.FolderName);
+                Changed();
+            }
+        });
+        var useDefault = LinkButton("Use Default", () =>
+        {
+            _settings.ExportDirectoryPath = string.Empty;
+            folder.Text = AbbreviatedPath(SettingsStore.DefaultExportDirectoryPath);
+            Changed();
+        });
+        var folderControls = new StackPanel { Orientation = Orientation.Horizontal };
+        folderControls.Children.Add(folder);
+        folderControls.Children.Add(choose);
+        folderControls.Children.Add(useDefault);
 
-        stack.Children.Add(Section("Save Location", Card(
-            LabeledRow("Export folder", _exportFolderDisplay),
-            folderButtons,
-            ToggleRow("Save without choosing a location",
-                "When you click Save, write straight to the export folder instead of asking where to put it.",
-                _saveButtonUsesFolder))));
+        stack.Children.Add(Group("Save Location", null,
+            Row("Folder", null, folderControls),
+            Toggle("Save without asking", "Save writes straight to this folder instead of asking where to put the file.",
+                _settings.EffectiveSaveButtonUsesFolder, v => _settings.SaveButtonUsesFolder = v)));
 
-        stack.Children.Add(Section("System", Card(
-            ToggleRow("Launch at Login", "Start Screenstop automatically when you sign in.", _launchAtLogin),
-            ToggleRow("Play sounds", "Play the camera shutter sound when a screenshot is taken.", _playSounds),
-            ToggleRow("Show tray icon", "When hidden, reopen Screenstop to get back to Settings.", _showTrayIcon))));
+        stack.Children.Add(Group("System", null,
+            Toggle("Launch at login", null, LaunchAtLogin.IsEnabled(), v => _settings.LaunchAtLogin = v),
+            Toggle("Play sounds", "Shutter sound when a screenshot is taken.", _settings.PlaySounds, v => _settings.PlaySounds = v),
+            Toggle("Show tray icon", "When hidden, open Screenstop again to get back here.", _settings.ShowTrayIcon, v => _settings.ShowTrayIcon = v)));
 
-        stack.Children.Add(Section("Capture Visibility", Card(
-            ToggleRow("Include Screenstop windows in captures",
-                "Show preview cards, Settings, and other Screenstop windows in screenshots.",
-                _includeAppWindows))));
+        stack.Children.Add(Group("Privacy", "Keeps preview cards and pinned images out of your screenshots when off.",
+            Toggle("Include Screenstop in captures", null, _settings.IncludeAppWindowsInCaptures, v => _settings.IncludeAppWindowsInCaptures = v)));
 
+        // The saved LaunchAtLogin flag mirrors what Windows actually has.
+        _settings.LaunchAtLogin = LaunchAtLogin.IsEnabled();
         return stack;
     }
 
-    private UIElement BuildScreenshotsPane()
+    private UIElement BuildCapturePane()
     {
-        var stack = PaneStack();
+        var stack = PaneStack("Capture");
 
-        stack.Children.Add(Section("Keyboard Shortcuts", Card(
-            HotkeyRow("Fullscreen", _fullscreenHotkey),
-            HotkeyRow("Window", _windowHotkey),
-            HotkeyRow("Area", _areaHotkey))));
+        stack.Children.Add(Group("Keyboard Shortcuts", "Click a shortcut, then press the new keys. Backspace restores the default.",
+            Row("Fullscreen", null, Recorder(() => _settings.FullscreenHotkey, HotkeyCombo.DefaultFullscreen, v => _settings.FullscreenHotkey = v)),
+            Row("Window", null, Recorder(() => _settings.WindowHotkey, HotkeyCombo.DefaultWindow, v => _settings.WindowHotkey = v)),
+            Row("Area", null, Recorder(() => _settings.AreaHotkey, HotkeyCombo.DefaultArea, v => _settings.AreaHotkey = v)),
+            Row("Copy text from screen", null, Recorder(() => _settings.TextHotkey, HotkeyCombo.DefaultText, v => _settings.TextHotkey = v))));
 
-        stack.Children.Add(Section("Capture", Card(
-            PickerRow("Self-timer", "Show a countdown before the capture is taken.", _selfTimer))));
+        int[] delays = ScreenstopSettings.CaptureDelayOptions;
+        stack.Children.Add(Group(null, null,
+            Row("Self-timer", "Count down before the capture is taken.", Picker(
+                ["Off", "3 seconds", "5 seconds", "10 seconds"],
+                Math.Max(0, Array.IndexOf(delays, _settings.CaptureDelaySeconds)),
+                i => _settings.CaptureDelaySeconds = delays[i]))));
 
-        stack.Children.Add(Section("Annotation Editor", Card(
-            ToggleRow("Use low-resolution preview to save memory",
-                "Shows a downscaled image while editing. Saved and exported screenshots are always full resolution.",
-                _lowResPreview))));
+        stack.Children.Add(Group("After Capture", null,
+            Toggle("Show preview card", null, _settings.AfterCaptureShowOverlay, v => _settings.AfterCaptureShowOverlay = v),
+            Toggle("Copy to clipboard", null, _settings.AutoCopy, v => _settings.AutoCopy = v),
+            Toggle("Save to folder", null, _settings.AutoSave, v => _settings.AutoSave = v),
+            Toggle("Open in Markup", "Jump straight into the annotation editor.", _settings.AfterCaptureAnnotate, v => _settings.AfterCaptureAnnotate = v)));
 
-        stack.Children.Add(Section("After Capture", Card(
-            ToggleRow("Show preview overlay", "Show the floating preview card after capturing.", _afterShowOverlay),
-            ToggleRow("Copy to clipboard", "Copy the capture to the clipboard.", _afterCopy),
-            ToggleRow("Save to folder", "Automatically save the capture to the export folder.", _afterSave),
-            ToggleRow("Open annotation editor", "Jump straight into the annotation editor.", _afterAnnotate))));
+        var qualityValue = new TextBlock
+        {
+            Text = QualityText(_settings.CompressionQuality),
+            Width = 40,
+            TextAlignment = TextAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+        }.Themed(TextBlock.ForegroundProperty, "Sd.TextMuted");
+        var quality = new Slider
+        {
+            Minimum = ScreenstopSettings.MinQuality,
+            Maximum = ScreenstopSettings.MaxQuality,
+            Value = _settings.CompressionQuality,
+            TickFrequency = 0.05,
+            IsSnapToTickEnabled = true,
+            IsMoveToPointEnabled = true,
+            Width = 170,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        quality.SetResourceReference(StyleProperty, "Sd.Slider");
+        quality.ValueChanged += (_, _) =>
+        {
+            _settings.CompressionQuality = quality.Value;
+            qualityValue.Text = QualityText(quality.Value);
+            Changed();
+        };
+        var qualityControls = new StackPanel { Orientation = Orientation.Horizontal };
+        qualityControls.Children.Add(quality);
+        qualityControls.Children.Add(qualityValue);
+        var qualityRow = Row("JPEG quality", "Lower values make smaller files.", qualityControls);
+        qualityRow.Visibility = _settings.ExportFormat == ExportFormat.Jpeg ? Visibility.Visible : Visibility.Collapsed;
 
-        stack.Children.Add(Section("File Format", Card(
-            PickerRow("Format", null, _format),
-            _qualityRow,
-            LabeledRow("File name pattern", _fileNamePattern),
-            MutedText("Tokens: {timestamp}  {date}  {time}  {type}", topMargin: 6))));
+        var format = new SegmentedControl(("PNG", ExportFormat.Png), ("JPEG", ExportFormat.Jpeg)) { Width = 140 };
+        format.Select(_settings.ExportFormat, raise: false);
+        format.SelectionChanged += tag =>
+        {
+            if (tag is not ExportFormat picked)
+            {
+                return;
+            }
+
+            _settings.ExportFormat = picked;
+            _settings.AutoCompress = picked == ExportFormat.Jpeg;
+            qualityRow.Visibility = picked == ExportFormat.Jpeg ? Visibility.Visible : Visibility.Collapsed;
+            Changed();
+        };
+
+        var pattern = new TextBox { Text = _settings.FileNamePattern, Width = 220 };
+        Placeholder.SetText(pattern, ScreenstopSettings.DefaultFileNamePattern);
+        pattern.TextChanged += (_, _) =>
+        {
+            _settings.FileNamePattern = pattern.Text.Trim();
+            Changed();
+        };
+
+        stack.Children.Add(Group("File Format", "Name tokens: {timestamp}  {date}  {time}  {type}",
+            Row("Format", null, format),
+            qualityRow,
+            Row("File name", null, pattern)));
 
         return stack;
     }
 
     private UIElement BuildOverlayPane()
     {
-        var stack = PaneStack();
+        var stack = PaneStack("Preview Card");
 
-        stack.Children.Add(Section("Preview Overlay", Card(
-            PickerRow("Position on screen", "Where the floating preview cards appear after a capture.", _previewPosition),
-            PickerRow("Auto-close", "Automatically dismiss a preview after this delay, unless you're using it.", _autoClose),
-            ToggleRow("Close after dragging", "Dismiss the preview once you drag it out to another app.", _closeAfterDragging))));
+        int[] delays = ScreenstopSettings.PreviewAutoCloseOptions;
+        stack.Children.Add(Group(null, null,
+            Row("Screen corner", "Where the card appears after a capture.", Picker(
+                ["Top left", "Top right"],
+                _settings.PreviewPosition == PreviewPosition.Left ? 0 : 1,
+                i => _settings.PreviewPosition = i == 0 ? PreviewPosition.Left : PreviewPosition.Right)),
+            Row("Dismiss automatically", "Waits while the pointer is over the card.", Picker(
+                ["Never", "After 5 seconds", "After 10 seconds", "After 30 seconds", "After 1 minute"],
+                Math.Max(0, Array.IndexOf(delays, _settings.PreviewAutoCloseSeconds)),
+                i => _settings.PreviewAutoCloseSeconds = delays[i])),
+            Toggle("Close after dragging", "Dismiss the card once you drag it into another app.",
+                _settings.PreviewCloseAfterDragging, v => _settings.PreviewCloseAfterDragging = v)));
 
-        stack.Children.Add(Section("Card Actions", BuildCardActionEditor()));
-
-        return stack;
-    }
-
-    private UIElement BuildCardActionEditor()
-    {
         var layout = _cardLayoutStore.Layout;
-        var rows = new StackPanel();
-
-        rows.Children.Add(MutedText(
-            "Choose the action for each corner and the center pills. Actions left out are hidden.",
-            bottomMargin: 8));
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        AddSlotRow(grid, 0, "Top left", "TL", layout.TopLeading);
-        AddSlotRow(grid, 1, "Top right", "TR", layout.TopTrailing);
-        AddSlotRow(grid, 2, "Bottom left", "BL", layout.BottomLeading);
-        AddSlotRow(grid, 3, "Bottom right", "BR", layout.BottomTrailing);
+        var rows = new List<UIElement>
+        {
+            SlotRow("Top left", "TL", layout.TopLeading),
+            SlotRow("Top right", "TR", layout.TopTrailing),
+            SlotRow("Bottom left", "BL", layout.BottomLeading),
+            SlotRow("Bottom right", "BR", layout.BottomTrailing),
+        };
         for (int i = 0; i < OverlayCardLayout.MaxCenterActions; i++)
         {
-            AddSlotRow(grid, 4 + i, $"Center pill {i + 1}", $"C{i}", i < layout.Center.Count ? layout.Center[i] : null);
+            rows.Add(SlotRow($"Center button {i + 1}", $"C{i}", i < layout.Center.Count ? layout.Center[i] : null));
         }
 
-        rows.Children.Add(grid);
-
-        var reset = new Button
-        {
-            Content = "Reset to default",
-            Style = (Style)Application.Current.Resources["Sd.Button"],
-            Padding = new Thickness(12, 3, 12, 3),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 10, 0, 0),
-        };
-        reset.Click += (_, _) =>
+        var reset = LinkButton("Reset to Default", () =>
         {
             var def = OverlayCardLayout.Default;
+            bool building = _building;
+            _building = true;
             _cardSlots["TL"].SelectedIndex = SlotIndex(def.TopLeading);
             _cardSlots["TR"].SelectedIndex = SlotIndex(def.TopTrailing);
             _cardSlots["BL"].SelectedIndex = SlotIndex(def.BottomLeading);
@@ -387,42 +398,25 @@ internal sealed class SettingsWindow : Window
             {
                 _cardSlots[$"C{i}"].SelectedIndex = SlotIndex(i < def.Center.Count ? def.Center[i] : null);
             }
-        };
-        rows.Children.Add(reset);
 
-        return CardShell(rows);
+            _building = building;
+            SaveCardLayout();
+        });
+        reset.HorizontalAlignment = HorizontalAlignment.Left;
+        reset.Margin = new Thickness(-8, 4, 0, 4);
+        rows.Add(reset);
+
+        stack.Children.Add(Group("Card Buttons", "Each action can appear once. Actions left out are hidden.", rows.ToArray()));
+        return stack;
     }
 
-    private void AddSlotRow(Grid grid, int row, string label, string key, CardAction? current)
+    private FrameworkElement SlotRow(string title, string key, CardAction? current)
     {
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var text = new TextBlock
-        {
-            Text = label,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 8),
-        };
-        Grid.SetRow(text, row);
-        grid.Children.Add(text);
-
-        var combo = BuildCombo(SlotOptions(), SlotIndex(current));
-        combo.Margin = new Thickness(0, 0, 0, 8);
+        var options = new List<string> { "None" };
+        options.AddRange(Enum.GetValues<CardAction>().Select(a => a.Title()));
+        var combo = Picker(options.ToArray(), SlotIndex(current), _ => SaveCardLayout());
         _cardSlots[key] = combo;
-        Grid.SetRow(combo, row);
-        Grid.SetColumn(combo, 1);
-        grid.Children.Add(combo);
-    }
-
-    private static string[] SlotOptions()
-    {
-        var options = new List<string> { "(none)" };
-        foreach (var action in Enum.GetValues<CardAction>())
-        {
-            options.Add(action.Title());
-        }
-
-        return options.ToArray();
+        return Row(title, null, combo);
     }
 
     private static int SlotIndex(CardAction? action) => action is null ? 0 : (int)action + 1;
@@ -430,258 +424,13 @@ internal sealed class SettingsWindow : Window
     private static CardAction? SlotAction(int selectedIndex) =>
         selectedIndex <= 0 ? null : (CardAction?)(selectedIndex - 1);
 
-    private UIElement BuildAboutPane()
+    private void SaveCardLayout()
     {
-        var stack = PaneStack();
-
-        var header = new StackPanel { Margin = new Thickness(2, 4, 0, 12) };
-        header.Children.Add(new TextBlock
+        if (_building || _cardSlots.Count < 4 + OverlayCardLayout.MaxCenterActions)
         {
-            Text = "Screenstop",
-            FontSize = 24,
-            FontWeight = FontWeights.Bold,
-        });
-        header.Children.Add(MutedText($"Version {typeof(SettingsWindow).Assembly.GetName().Version}", topMargin: 2));
-        header.Children.Add(MutedText("A native screenshot and annotation tool for Windows.", topMargin: 6));
-        stack.Children.Add(header);
-
-        stack.Children.Add(Section("Project", Card(
-            LinkRow("Open trace log", TraceLogPath),
-            LinkRow("Open crash reports", CrashLog.DirectoryPath))));
-
-        stack.Children.Add(MutedText(
-            "Screenshots stay on this machine — Screenstop has no sharing or upload features.",
-            topMargin: 8));
-
-        return stack;
-    }
-
-    // ---------------------------------------------------------------- rows
-
-    private static StackPanel PaneStack() => new() { Margin = new Thickness(20, 18, 8, 8) };
-
-    private static UIElement Section(string title, UIElement content)
-    {
-        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
-        stack.Children.Add(new TextBlock
-        {
-            Text = title,
-            FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("Sd.TextMuted"),
-            Margin = new Thickness(2, 0, 0, 6),
-        });
-        stack.Children.Add(content);
-        return stack;
-    }
-
-    private static Border Card(params UIElement[] rows)
-    {
-        var stack = new StackPanel();
-        foreach (var row in rows)
-        {
-            stack.Children.Add(row);
-        }
-
-        return CardShell(stack);
-    }
-
-    private static Border CardShell(StackPanel stack)
-    {
-        return new Border
-        {
-            Background = Brush("Sd.BgRaised"),
-            BorderBrush = Brush("Sd.BorderSoft"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 4, 14, 4),
-            Child = stack,
-        };
-    }
-
-    private static UIElement ToggleRow(string title, string? subtitle, SwitchToggle toggle)
-    {
-        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        label.Children.Add(new TextBlock { Text = title });
-        if (!string.IsNullOrEmpty(subtitle))
-        {
-            label.Children.Add(new TextBlock
-            {
-                Text = subtitle,
-                FontSize = 11,
-                Foreground = Brush("Sd.TextMuted"),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 0),
-            });
-        }
-
-        var grid = new Grid { Margin = new Thickness(0, 9, 0, 9) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(label, 0);
-        Grid.SetColumn(toggle, 1);
-        grid.Children.Add(label);
-        grid.Children.Add(toggle);
-        return grid;
-    }
-
-    private static UIElement PickerRow(string title, string? subtitle, ComboBox combo)
-    {
-        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        label.Children.Add(new TextBlock { Text = title });
-        if (!string.IsNullOrEmpty(subtitle))
-        {
-            label.Children.Add(new TextBlock
-            {
-                Text = subtitle,
-                FontSize = 11,
-                Foreground = Brush("Sd.TextMuted"),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 0),
-            });
-        }
-
-        var grid = new Grid { Margin = new Thickness(0, 9, 0, 9) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
-        Grid.SetColumn(label, 0);
-        Grid.SetColumn(combo, 1);
-        grid.Children.Add(label);
-        grid.Children.Add(combo);
-        return grid;
-    }
-
-    private static UIElement LabeledRow(string title, UIElement right)
-    {
-        var grid = new Grid { Margin = new Thickness(0, 9, 0, 9) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(right);
-        return grid;
-    }
-
-    private static UIElement HotkeyRow(string title, HotkeyRecorderBox box)
-    {
-        box.VerticalAlignment = VerticalAlignment.Center;
-        var grid = new Grid { Margin = new Thickness(0, 9, 0, 9) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
-        grid.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(box, 1);
-        grid.Children.Add(box);
-        return grid;
-    }
-
-    private static UIElement SliderRow(string title, Slider slider, TextBlock valueLabel, string? subtitle)
-    {
-        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        label.Children.Add(new TextBlock { Text = title });
-        if (!string.IsNullOrEmpty(subtitle))
-        {
-            label.Children.Add(new TextBlock
-            {
-                Text = subtitle,
-                FontSize = 11,
-                Foreground = Brush("Sd.TextMuted"),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 0),
-            });
-        }
-
-        var right = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
-        DockPanel.SetDock(valueLabel, Dock.Right);
-        right.Children.Add(valueLabel);
-        right.Children.Add(slider);
-
-        var grid = new Grid { Margin = new Thickness(0, 9, 0, 9) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
-        Grid.SetColumn(label, 0);
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(label);
-        grid.Children.Add(right);
-        return grid;
-    }
-
-    private static UIElement LinkRow(string text, string path)
-    {
-        var button = new Button
-        {
-            Content = text,
-            Style = (Style)Application.Current.Resources["Sd.Button"],
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(12, 4, 12, 4),
-            Margin = new Thickness(0, 6, 0, 6),
-        };
-        button.Click += (_, _) => OpenFolderOrFile(path);
-        return button;
-    }
-
-    private static ComboBox BuildCombo(string[] items, int selectedIndex)
-    {
-        var combo = new ComboBox
-        {
-            Style = (Style)Application.Current.Resources["Sd.ComboBox"],
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        foreach (var item in items)
-        {
-            combo.Items.Add(item);
-        }
-
-        combo.SelectedIndex = Math.Clamp(selectedIndex, 0, items.Length - 1);
-        return combo;
-    }
-
-    // ---------------------------------------------------------------- save
-
-    private void OnSaveClicked(object sender, RoutedEventArgs e)
-    {
-        _settings.LaunchAtLogin = _launchAtLogin.IsChecked == true;
-        _settings.PlaySounds = _playSounds.IsChecked == true;
-        _settings.ShowTrayIcon = _showTrayIcon.IsChecked == true;
-        _settings.IncludeAppWindowsInCaptures = _includeAppWindows.IsChecked == true;
-        _settings.SaveButtonUsesFolder = _saveButtonUsesFolder.IsChecked == true;
-        _settings.ExportDirectoryPath = _exportDirectoryPath;
-
-        _settings.FullscreenHotkey = _fullscreenHotkey.Text;
-        _settings.WindowHotkey = _windowHotkey.Text;
-        _settings.AreaHotkey = _areaHotkey.Text;
-        _settings.CaptureDelaySeconds = DelayFromIndex(_selfTimer.SelectedIndex);
-        _settings.LowResolutionEditorPreview = _lowResPreview.IsChecked == true;
-        _settings.AfterCaptureShowOverlay = _afterShowOverlay.IsChecked == true;
-        _settings.AutoCopy = _afterCopy.IsChecked == true;
-        _settings.AutoSave = _afterSave.IsChecked == true;
-        _settings.AfterCaptureAnnotate = _afterAnnotate.IsChecked == true;
-        _settings.ExportFormat = _format.SelectedIndex == 1 ? ExportFormat.Jpeg : ExportFormat.Png;
-        _settings.AutoCompress = _settings.ExportFormat == ExportFormat.Jpeg;
-        _settings.CompressionQuality = _quality.Value;
-        _settings.FileNamePattern = _fileNamePattern.Text.Trim();
-
-        _settings.PreviewPosition = _previewPosition.SelectedIndex == 0 ? PreviewPosition.Left : PreviewPosition.Right;
-        _settings.PreviewAutoCloseSeconds = AutoCloseFromIndex(_autoClose.SelectedIndex);
-        _settings.PreviewCloseAfterDragging = _closeAfterDragging.IsChecked == true;
-
-        SaveCardLayout();
-
-        try
-        {
-            _onSave(_settings);
-        }
-        catch (Exception ex)
-        {
-            TraceLog.Write($"settings save failed: {ex}");
-            MessageBox.Show(this, $"Could not save settings:\n{ex.Message}", "Screenstop", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        Close();
-    }
-
-    private void SaveCardLayout()
-    {
         var layout = new OverlayCardLayout
         {
             TopLeading = SlotAction(_cardSlots["TL"].SelectedIndex),
@@ -703,41 +452,198 @@ internal sealed class SettingsWindow : Window
         _cardLayoutStore.Save(layout);
     }
 
+    /// The app icon itself, at its largest size, so the page and the taskbar match.
+    private static Image Logo(double size)
+    {
+        var decoder = BitmapDecoder.Create(
+            new Uri("pack://application:,,,/Assets/screenstop.ico"),
+            BitmapCreateOptions.None,
+            BitmapCacheOption.OnLoad);
+        var image = new Image
+        {
+            Source = decoder.Frames.OrderByDescending(f => f.PixelWidth).First(),
+            Width = size,
+            Height = size,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        return image;
+    }
+
+    private UIElement BuildAboutPane()
+    {
+        var stack = PaneStack("About");
+
+        var header = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 18) };
+        header.Children.Add(Logo(72));
+        header.Children.Add(new TextBlock
+        {
+            Text = "Screenstop",
+            FontSize = 22,
+            FontWeight = FontWeights.Bold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 12, 0, 2),
+        });
+        var version = typeof(SettingsWindow).Assembly.GetName().Version;
+        header.Children.Add(new TextBlock
+        {
+            Text = $"Version {version?.ToString(3)}",
+            HorizontalAlignment = HorizontalAlignment.Center,
+        }.Themed(TextBlock.ForegroundProperty, "Sd.TextMuted"));
+        stack.Children.Add(header);
+
+        stack.Children.Add(Group("Support", "Screenshots stay on this PC. Screenstop has no upload or account.",
+            Row("Trace log", null, LinkButton("Show", () => OpenFolderOrFile(TraceLogPath))),
+            Row("Crash reports", null, LinkButton("Show", () => OpenFolderOrFile(CrashLog.DirectoryPath)))));
+
+        return stack;
+    }
+
+    // ---------------------------------------------------------------- rows
+
+    private static StackPanel PaneStack(string title)
+    {
+        var stack = new StackPanel { Margin = new Thickness(24, 18, 22, 10) };
+        stack.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 22,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(2, 0, 0, 14),
+        });
+        return stack;
+    }
+
+    /// An inset grouped list: rows on one rounded card split by hairlines, with
+    /// an optional header above and footnote below.
+    private static UIElement Group(string? header, string? footnote, params UIElement[] rows)
+    {
+        var list = new StackPanel();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (i > 0)
+            {
+                var line = new Border { Height = 1 }.Themed(Border.BackgroundProperty, "Sd.BorderSoft");
+                // A hidden row takes its separator with it.
+                var row = rows[i];
+                line.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = row });
+                list.Children.Add(line);
+            }
+
+            list.Children.Add(rows[i]);
+        }
+
+        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
+        if (header is not null)
+        {
+            stack.Children.Add(Footnote(header, new Thickness(14, 0, 0, 6), FontWeights.SemiBold));
+        }
+
+        stack.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 0, 14, 0),
+            Child = list,
+        }.Themed(Border.BackgroundProperty, "Sd.BgRaised"));
+
+        if (footnote is not null)
+        {
+            stack.Children.Add(Footnote(footnote, new Thickness(14, 6, 14, 0), FontWeights.Normal));
+        }
+
+        return stack;
+    }
+
+    private static TextBlock Footnote(string text, Thickness margin, FontWeight weight) => new TextBlock
+    {
+        Text = text,
+        FontSize = 12,
+        FontWeight = weight,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = margin,
+    }.Themed(TextBlock.ForegroundProperty, "Sd.TextMuted");
+
+    private static FrameworkElement Row(string title, string? subtitle, FrameworkElement control)
+    {
+        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
+        label.Children.Add(new TextBlock { Text = title, FontSize = 13 });
+        if (subtitle is not null)
+        {
+            label.Children.Add(Footnote(subtitle, new Thickness(0, 1, 0, 0), FontWeights.Normal));
+        }
+
+        var grid = new Grid { MinHeight = 44 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        label.Margin = new Thickness(0, 8, 14, 8);
+        control.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(control, 1);
+        grid.Children.Add(label);
+        grid.Children.Add(control);
+        return grid;
+    }
+
+    private FrameworkElement Toggle(string title, string? subtitle, bool value, Action<bool> apply)
+    {
+        var toggle = new SwitchToggle { IsChecked = value };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, title);
+        toggle.Checked += (_, _) => { apply(true); Changed(); };
+        toggle.Unchecked += (_, _) => { apply(false); Changed(); };
+        return Row(title, subtitle, toggle);
+    }
+
+    private ComboBox Picker(string[] items, int selectedIndex, Action<int> apply)
+    {
+        var combo = new ComboBox { Width = 170 };
+        combo.SetResourceReference(StyleProperty, "Sd.ComboBox");
+        foreach (var item in items)
+        {
+            combo.Items.Add(item);
+        }
+
+        combo.SelectedIndex = Math.Clamp(selectedIndex, 0, items.Length - 1);
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (!_building && combo.SelectedIndex >= 0)
+            {
+                apply(combo.SelectedIndex);
+                Changed();
+            }
+        };
+        return combo;
+    }
+
+    private HotkeyRecorderBox Recorder(Func<string> current, string fallback, Action<string> apply)
+    {
+        var box = new HotkeyRecorderBox(current(), fallback) { Width = 170 };
+        _recorders.Add((box, current));
+        box.ComboChanged += (_, combo) =>
+        {
+            apply(combo);
+            Changed();
+        };
+        return box;
+    }
+
+    private static Button LinkButton(string text, Action click)
+    {
+        var button = new Button { Content = text, Padding = new Thickness(8, 4, 8, 4) };
+        button.SetResourceReference(StyleProperty, "Sd.LinkButton");
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private static TextBlock Symbol(string glyph, double size, Brush brush) => new()
+    {
+        Text = glyph,
+        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+        FontSize = size,
+        Foreground = brush,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
     // ---------------------------------------------------------------- helpers
-
-    private static int DelayIndex(int seconds) => seconds switch
-    {
-        3 => 1,
-        5 => 2,
-        10 => 3,
-        _ => 0,
-    };
-
-    private static int DelayFromIndex(int index) => index switch
-    {
-        1 => 3,
-        2 => 5,
-        3 => 10,
-        _ => 0,
-    };
-
-    private static int AutoCloseIndex(int seconds) => seconds switch
-    {
-        5 => 1,
-        10 => 2,
-        30 => 3,
-        60 => 4,
-        _ => 0,
-    };
-
-    private static int AutoCloseFromIndex(int index) => index switch
-    {
-        1 => 5,
-        2 => 10,
-        3 => 30,
-        4 => 60,
-        _ => 0,
-    };
 
     private static string ResolveExportDirectory(ScreenstopSettings settings) =>
         string.IsNullOrWhiteSpace(settings.ExportDirectoryPath)
@@ -747,45 +653,12 @@ internal sealed class SettingsWindow : Window
     private static string AbbreviatedPath(string path)
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (path.StartsWith(home, StringComparison.OrdinalIgnoreCase))
-        {
-            return "~" + path[home.Length..];
-        }
-
-        return path;
+        return path.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + path[home.Length..] : path;
     }
 
     private static string QualityText(double value) => $"{value:P0}";
 
     private static string TraceLogPath => Path.Combine(Path.GetTempPath(), "Screenstop", "trace.log");
-
-    private static Brush Brush(string key) => (Brush)Application.Current.Resources[key];
-
-    private static TextBlock MutedText(string text, double topMargin = 0, double bottomMargin = 0) => new()
-    {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        FontSize = 11.5,
-        Foreground = Brush("Sd.TextMuted"),
-        Margin = new Thickness(0, topMargin, 0, bottomMargin),
-    };
-
-    private void OnBrowseFolder(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Microsoft.Win32.OpenFolderDialog
-        {
-            Title = "Choose Save Location",
-            InitialDirectory = Directory.Exists(ResolveExportDirectory(_settings))
-                ? ResolveExportDirectory(_settings)
-                : SettingsStore.DefaultExportDirectoryPath,
-        };
-
-        if (dialog.ShowDialog(this) == true)
-        {
-            _exportDirectoryPath = dialog.FolderName;
-            _exportFolderDisplay.Text = AbbreviatedPath(dialog.FolderName);
-        }
-    }
 
     private static void OpenFolderOrFile(string path)
     {

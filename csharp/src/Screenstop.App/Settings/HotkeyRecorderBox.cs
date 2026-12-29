@@ -17,14 +17,16 @@ internal sealed class HotkeyRecorderBox : TextBox
     private bool _recording;
     private string _textBeforeRecording = string.Empty;
 
-    public HotkeyRecorderBox(string defaultCombo)
+    public HotkeyRecorderBox(string current, string defaultCombo)
     {
         DefaultCombo = defaultCombo;
+        // Implicit styles skip subclasses; ask for the themed TextBox one.
+        SetResourceReference(StyleProperty, typeof(TextBox));
         IsReadOnly = true;
         IsReadOnlyCaretVisible = false;
         IsUndoEnabled = false;
         Cursor = Cursors.Hand;
-        Text = defaultCombo;
+        Text = current;
         MinWidth = 140;
         // The combo is a code, so it reads in the same tabular mono face as every
         // other value field in the app.
