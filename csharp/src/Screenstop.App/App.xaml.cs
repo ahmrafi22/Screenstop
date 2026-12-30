@@ -4,8 +4,16 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Screenstop.App.Editor;
+using Screenstop.App.Library;
+using Screenstop.App.Pin;
+using Screenstop.App.Theming;
+using Screenstop.Core.History;
 using Screenstop.App.Capture;
+using Screenstop.App.Diagnostics;
 using Screenstop.App.Hotkeys;
 using Screenstop.App.Infrastructure;
 using Screenstop.App.Preview;
@@ -43,6 +51,15 @@ public partial class App : Application
             args.SetObserved();
         };
 
+        int selfTest = Array.IndexOf(e.Args, "--self-test");
+        if (selfTest >= 0)
+        {
+            base.OnStartup(e);
+            string directory = selfTest + 1 < e.Args.Length ? e.Args[selfTest + 1] : "self-test";
+            Shutdown(UiSnapshot.Run(Path.GetFullPath(directory)));
+            return;
+        }
+
         _mutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
@@ -70,6 +87,7 @@ public partial class App : Application
         base.OnStartup(e);
 
         var initialSettings = SettingsStore.Load();
+        Theme.Apply(initialSettings.Appearance);
 
         _tray = new TrayController();
         _tray.Initialize(new TrayController.TrayActions(
@@ -77,6 +95,11 @@ public partial class App : Application
             CaptureFullscreen: () => _coordinator?.HandleHotkey(null, CaptureMode.Fullscreen),
             CaptureWindow: () => _coordinator?.HandleHotkey(null, CaptureMode.Window),
             CaptureArea: () => _coordinator?.HandleHotkey(null, CaptureMode.Area),
+            CaptureText: () => _coordinator?.HandleHotkey(null, CaptureMode.Text),
+            OpenLibrary: OpenLibrary,
+            OpenImage: OpenImage,
+            EditClipboard: EditClipboard,
+            PinClipboard: PinClipboard,
             OpenScreenshotsFolder: OpenScreenshotsFolder));
         _tray.SetVisible(initialSettings.ShowTrayIcon);
 
@@ -110,6 +133,86 @@ public partial class App : Application
         if (settings.AfterCaptureAnnotate)
         {
             _preview?.OpenEditor(result);
+        }
+    }
+
+    private LibraryWindow? _libraryWindow;
+
+    private void OpenLibrary()
+    {
+        if (_libraryWindow is { IsLoaded: true })
+        {
+            _libraryWindow.Reload();
+            _libraryWindow.Activate();
+            return;
+        }
+
+        _libraryWindow = new LibraryWindow();
+        _libraryWindow.Closed += (_, _) => _libraryWindow = null;
+        _libraryWindow.Show();
+        _libraryWindow.Activate();
+    }
+
+    private static void OpenImage()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open in Markup",
+            Filter = "Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif",
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            new AnnotationEditorWindow(dialog.FileName).Show();
+        }
+    }
+
+    /// Stages the clipboard picture as a file and opens it in the editor.
+    private static void EditClipboard()
+    {
+        try
+        {
+            if (Clipboard.GetImage() is not { } image)
+            {
+                return;
+            }
+
+            string directory = Path.Combine(Path.GetTempPath(), "Screenstop");
+            Directory.CreateDirectory(directory);
+            string path = FileNaming.ResolveUnique(directory, $"Clipboard_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+
+            // Clipboard bitmaps often carry a zeroed alpha channel; drop it.
+            var opaque = new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(opaque));
+            using (var stream = File.Create(path))
+            {
+                encoder.Save(stream);
+            }
+
+            new AnnotationEditorWindow(path).Show();
+        }
+        catch (Exception ex)
+        {
+            TraceLog.Write($"could not mark up clipboard: {ex.Message}");
+            Hud.Show("Clipboard Unavailable", ex.Message);
+        }
+    }
+
+    private static void PinClipboard()
+    {
+        try
+        {
+            if (Clipboard.GetImage() is { } image)
+            {
+                var opaque = new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0);
+                opaque.Freeze();
+                PinWindow.Show(opaque);
+            }
+        }
+        catch (Exception ex)
+        {
+            TraceLog.Write($"could not pin clipboard: {ex.Message}");
+            Hud.Show("Clipboard Unavailable", ex.Message);
         }
     }
 
@@ -158,6 +261,9 @@ public partial class App : Application
         }
 
         _coordinator = null;
+
+        PinWindow.CloseAll();
+        Theme.Shutdown();
 
         _preview?.Shutdown();
         _preview = null;
@@ -219,6 +325,7 @@ public partial class App : Application
         settings.Normalize();
         SettingsStore.Save(settings);
         TraceLog.Write("settings saved from settings window");
+        Theme.Apply(settings.Appearance);
 
         LaunchAtLogin.SetEnabled(settings.LaunchAtLogin);
         _tray?.SetVisible(settings.ShowTrayIcon);

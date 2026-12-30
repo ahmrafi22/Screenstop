@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using H.NotifyIcon;
+using Screenstop.Core.Settings;
 
 namespace Screenstop.App.Tray;
 
@@ -19,6 +20,11 @@ internal sealed class TrayController : IDisposable
         Action? CaptureFullscreen,
         Action? CaptureWindow,
         Action? CaptureArea,
+        Action? CaptureText,
+        Action? OpenLibrary,
+        Action? OpenImage,
+        Action? EditClipboard,
+        Action? PinClipboard,
         Action? OpenScreenshotsFolder);
 
     public void Initialize(TrayActions actions)
@@ -57,38 +63,82 @@ internal sealed class TrayController : IDisposable
     {
         var menu = new ContextMenu();
 
-        AddItem(menu, "Capture Fullscreen", actions.CaptureFullscreen);
-        AddItem(menu, "Capture Window", actions.CaptureWindow);
-        AddItem(menu, "Capture Area", actions.CaptureArea);
+        var fullscreen = AddItem(menu, "Capture Fullscreen", "\uE7F4", actions.CaptureFullscreen);
+        var window = AddItem(menu, "Capture Window", "\uE737", actions.CaptureWindow);
+        var area = AddItem(menu, "Capture Area", "\uE7A8", actions.CaptureArea);
+        var text = AddItem(menu, "Capture Text", "\uE8D2", actions.CaptureText);
         menu.Items.Add(new Separator());
-        AddItem(menu, "Open Screenshots Folder", actions.OpenScreenshotsFolder);
+        AddItem(menu, "Screenshots", "\uE91B", actions.OpenLibrary);
+        AddItem(menu, "Open Image in Markup\u2026", "\uE8E5", actions.OpenImage);
+        var edit = AddItem(menu, "Mark Up Clipboard", "\uE70F", actions.EditClipboard);
+        var pin = AddItem(menu, "Pin Clipboard", "\uE718", actions.PinClipboard);
+        menu.Items.Add(new Separator());
+        AddItem(menu, "Open Screenshots Folder", "\uE8B7", actions.OpenScreenshotsFolder);
+        AddItem(menu, "Settings\u2026", "\uE713", actions.OpenSettings);
+        menu.Items.Add(new Separator());
+        AddItem(menu, "Quit Screenstop", "\uE7E8", () => Application.Current.Shutdown());
 
-        if (actions.OpenSettings is not null)
+        // Shortcuts can change and the clipboard certainly does, so both are
+        // refreshed each time the menu opens.
+        menu.Opened += (_, _) =>
         {
-            var settings = new MenuItem { Header = "Settings…" };
-            settings.Click += (_, _) => actions.OpenSettings();
-            menu.Items.Add(settings);
-        }
+            var settings = SettingsStore.Load();
+            SetGesture(fullscreen, settings.FullscreenHotkey);
+            SetGesture(window, settings.WindowHotkey);
+            SetGesture(area, settings.AreaHotkey);
+            SetGesture(text, settings.TextHotkey);
 
-        menu.Items.Add(new Separator());
+            bool hasImage = false;
+            try
+            {
+                hasImage = Clipboard.ContainsImage();
+            }
+            catch (Exception)
+            {
+            }
 
-        var quit = new MenuItem { Header = "Quit Screenstop" };
-        quit.Click += (_, _) => Application.Current.Shutdown();
-        menu.Items.Add(quit);
+            if (edit is not null)
+            {
+                edit.IsEnabled = hasImage;
+            }
+
+            if (pin is not null)
+            {
+                pin.IsEnabled = hasImage;
+            }
+        };
 
         return menu;
     }
 
-    private static void AddItem(ContextMenu menu, string header, Action? action)
+    private static void SetGesture(MenuItem? item, string gesture)
+    {
+        if (item is not null)
+        {
+            item.InputGestureText = gesture;
+        }
+    }
+
+    private static MenuItem? AddItem(ContextMenu menu, string header, string glyph, Action? action)
     {
         if (action is null)
         {
-            return;
+            return null;
         }
 
-        var item = new MenuItem { Header = header };
+        var item = new MenuItem
+        {
+            Header = header,
+            Icon = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 14,
+            },
+        };
         item.Click += (_, _) => action();
         menu.Items.Add(item);
+        return item;
     }
 
     public void Dispose()
