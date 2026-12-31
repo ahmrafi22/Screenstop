@@ -40,7 +40,14 @@ public class ProgressiveBlurRendererTests
         return bitmap;
     }
 
-    private static SKColor Pixel(SKBitmap bitmap, int x, int y) => bitmap.GetPixel(x, y);
+    /// SKBitmap.GetPixel does not check bounds: reading outside the image
+    /// returns whatever is in memory there, or crashes the test host.
+    private static SKColor Pixel(SKBitmap bitmap, int x, int y)
+    {
+        Assert.InRange(x, 0, bitmap.Width - 1);
+        Assert.InRange(y, 0, bitmap.Height - 1);
+        return bitmap.GetPixel(x, y);
+    }
 
     /// <summary>A fully opaque dark image, so any transparency is a bug.</summary>
     private static SKBitmap SolidDarkOpaque(int width, int height)
@@ -144,14 +151,17 @@ public class ProgressiveBlurRendererTests
     }
 
     /// Mean absolute luminance step across a square sample - a cheap proxy for
-    /// "how much stripe detail survives here".
+    /// "how much stripe detail survives here". A square that hangs over an edge
+    /// is cut to the part inside the image.
     private static double Contrast(SKBitmap bitmap, int cx, int cy, int radius)
     {
+        int left = Math.Max(0, cx - radius), right = Math.Min(bitmap.Width, cx + radius);
+        int top = Math.Max(0, cy - radius), bottom = Math.Min(bitmap.Height, cy + radius);
         double sum = 0;
         int count = 0;
-        for (int y = cy - radius; y < cy + radius; y++)
+        for (int y = top; y < bottom; y++)
         {
-            for (int x = cx - radius; x < cx + radius; x++)
+            for (int x = left; x < right; x++)
             {
                 var p = Pixel(bitmap, x, y);
                 sum += (p.Red + p.Green + p.Blue) / 3.0;
@@ -161,9 +171,9 @@ public class ProgressiveBlurRendererTests
 
         double mean = sum / count;
         double variance = 0;
-        for (int y = cy - radius; y < cy + radius; y++)
+        for (int y = top; y < bottom; y++)
         {
-            for (int x = cx - radius; x < cx + radius; x++)
+            for (int x = left; x < right; x++)
             {
                 var p = Pixel(bitmap, x, y);
                 double luma = (p.Red + p.Green + p.Blue) / 3.0;
