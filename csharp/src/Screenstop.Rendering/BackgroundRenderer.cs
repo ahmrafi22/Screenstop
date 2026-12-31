@@ -657,9 +657,15 @@ public static class BackgroundRenderer
         using var clipPath = SkiaGeometry.PerCornerPath(geometry.ImageRect, geometry.ImageCornerRadii);
         canvas.Save();
         canvas.ClipPath(clipPath, antialias: true);
+
+        // Export draws 1:1 and must stay bit-exact. The editor preview draws a
+        // slightly larger texture into a smaller frame, where nearest-neighbour
+        // sampling makes text and edges ragged.
+        bool exact = Math.Abs(image.Width - imageRect.Width) < 0.5
+            && Math.Abs(image.Height - imageRect.Height) < 0.5;
         canvas.DrawImage(image, imageRect.ToSK(), new SKPaint
         {
-            FilterQuality = SKFilterQuality.None,
+            FilterQuality = exact ? SKFilterQuality.None : SKFilterQuality.High,
         });
         canvas.Restore();
     }

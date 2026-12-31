@@ -6,10 +6,10 @@ public readonly record struct PerCornerRadii(double TopLeft, double TopRight, do
 
     /// Corners with a zero radius stay square when outset (stuck canvas edges).
     public PerCornerRadii Outset(double amount) => new(
-        TopLeft > 0 ? TopLeft + amount : 0,
-        TopRight > 0 ? TopRight + amount : 0,
-        BottomLeft > 0 ? BottomLeft + amount : 0,
-        BottomRight > 0 ? BottomRight + amount : 0);
+        TopLeft > 0 ? Math.Max(0, TopLeft + amount) : 0,
+        TopRight > 0 ? Math.Max(0, TopRight + amount) : 0,
+        BottomLeft > 0 ? Math.Max(0, BottomLeft + amount) : 0,
+        BottomRight > 0 ? Math.Max(0, BottomRight + amount) : 0);
 }
 
 /// Shared preview/export geometry for the rounded screenshot and its optional
@@ -58,14 +58,14 @@ public sealed class FrameGeometry
             baseCardRadius * multipliers.BottomRight);
     }
 
-    /// The exporter's shadow caster is clipped outside this slightly expanded
-    /// path. The one-pixel outset removes antialiased caster residue without
-    /// visibly separating the soft shadow from the card.
-    public PerCornerRadii ImageShadowKnockoutRadii => ImageCornerRadii.Outset(1);
+    /// The shadow is clipped out of the card's interior, stopping one pixel
+    /// inside the edge. The shadow then continues under the anti-aliased edge
+    /// pixels; a hole larger than the card leaves a bright rim around it.
+    public PerCornerRadii ImageShadowKnockoutRadii => ImageCornerRadii.Outset(-1);
 
-    public PerCornerRadii CardShadowKnockoutRadii => CardCornerRadii.Outset(1);
+    public PerCornerRadii CardShadowKnockoutRadii => CardCornerRadii.Outset(-1);
 
-    public RectD ImageShadowKnockoutRect => ImageRect.Inset(-1, -1);
+    public RectD ImageShadowKnockoutRect => ImageRect.Inset(1, 1);
 
-    public RectD CardShadowKnockoutRect => CardRect.Inset(-1, -1);
+    public RectD CardShadowKnockoutRect => CardRect.Inset(1, 1);
 }
