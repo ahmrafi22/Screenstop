@@ -20,6 +20,18 @@
 
 ---
 
+## Two versions
+
+| Folder | Version | Built with |
+| --- | --- | --- |
+| [`csharp/`](csharp) | The original app | .NET 8, WPF, SkiaSharp |
+| [`rust/`](rust) | A port of the same app that needs no runtime | Rust, Win32, tiny-skia |
+
+Both are on the [releases page](https://github.com/ahmrafi22/Screenstop/releases), as an installer or a single portable exe.
+The sections below describe the C# app; [`rust/README.md`](rust/README.md) covers the Rust one.
+
+---
+
 ## Preview
 
 <p align="center">
