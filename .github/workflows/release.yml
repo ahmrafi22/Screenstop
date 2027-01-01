@@ -1,0 +1,139 @@
+name: Build and release
+
+# Every push and pull request builds both apps. A version tag (1.2.0 or v1.2.0),
+# or a manual run with a tag filled in, also publishes a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, such as 1.2.0. Leave empty to only build.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  csharp:
+    name: C# app
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: csharp
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      # CaptureIntegration tests need a real desktop session.
+      - name: Test
+        run: dotnet test tests/Screenstop.Core.Tests -c Release --filter "FullyQualifiedName!~CaptureIntegration"
+
+      # Needs the .NET 8 Desktop Runtime on the user's PC.
+      - name: Publish for the installer
+        run: dotnet publish src/Screenstop.App -c Release -r win-x64 --self-contained false -o installer/dist
+
+      # One file that carries its own runtime.
+      - name: Publish portable exe
+        run: >
+          dotnet publish src/Screenstop.App -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish/portable
+
+      - name: Build installer
+        run: |
+          function Find-Iscc {
+            Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue |
+              Select-Object -Last 1
+          }
+          if (-not (Find-Iscc)) { choco install innosetup -y --no-progress }
+          & (Find-Iscc).FullName installer\Screenstop.iss
+
+      - name: Collect files
+        run: |
+          $version = ([xml](Get-Content src/Screenstop.App/Screenstop.App.csproj)).Project.PropertyGroup.Version
+          New-Item -ItemType Directory -Force ../release | Out-Null
+          Copy-Item installer/Output/*.exe ../release/
+          Copy-Item publish/portable/Screenstop.exe "../release/Screenstop-$version-portable.exe"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenstop-csharp
+          path: release/*.exe
+          if-no-files-found: error
+
+  rust:
+    name: Rust app
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Build installer
+        run: |
+          function Find-Iscc {
+            Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue |
+              Select-Object -Last 1
+          }
+          if (-not (Find-Iscc)) { choco install innosetup -y --no-progress }
+          New-Item -ItemType Directory -Force installer/dist | Out-Null
+          Copy-Item target/release/screenstop.exe installer/dist/Screenstop.exe
+          & (Find-Iscc).FullName installer\Screenstop.iss
+
+      - name: Collect files
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force ../release | Out-Null
+          Copy-Item installer/Output/*.exe ../release/
+          Copy-Item target/release/screenstop.exe "../release/Screenstop-Rust-$version-portable.exe"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenstop-rust
+          path: release/*.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [csharp, rust]
+    if: github.ref_type == 'tag' || inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: >
+          gh release create "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY"
+          --target "$GITHUB_SHA" --title "Screenstop $TAG" --generate-notes
