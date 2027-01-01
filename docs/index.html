@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Screenstop: screenshots for Windows, made presentable</title>
+  <meta name="description" content="A free screenshot and annotation tool for Windows. Capture, mark up, frame on a background and export. No account, no upload.">
+  <meta property="og:title" content="Screenstop for Windows">
+  <meta property="og:description" content="Capture, mark up, frame and export. No account, no upload.">
+  <meta property="og:image" content="assets/camera.webp">
+  <meta name="theme-color" content="#0d1a15">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="effects.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <a class="brand" href="#top">
+      <img src="assets/icon.svg" alt="" width="30" height="30">
+      Screenstop
+    </a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#inside">Inside a shot</a>
+      <a href="#showcase">Showcase</a>
+      <a href="#tools">Tools</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="nav-end">
+      <a class="ghost" href="https://github.com/ahmrafi22/Screenstop">GitHub</a>
+      <a class="button small" href="#download">Download</a>
+    </div>
+    <i class="progress" id="progress"></i>
+  </header>
+
+  <main id="main">
+    <div class="hero-wrap" id="top">
+    <canvas id="dots" aria-hidden="true"></canvas>
+    <section class="hero">
+      <p class="eyebrow"><span class="dot"></span> Free for Windows 10 and 11</p>
+      <h1>Stop the screen.<br><em>Keep the shot.</em></h1>
+      <p class="lede">Press a hotkey, drag a region, mark it up and drop it on a background. Screenstop sits in the tray until you need it.</p>
+      <div class="actions">
+        <a class="button" href="#download">Download</a>
+        <button class="button quiet" id="demo-run" type="button">Show me a capture</button>
+      </div>
+
+      <div class="viewfinder">
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+        <div class="stage" id="stage">
+          <div class="scene" id="scene" aria-hidden="true">
+            <div class="window w-report">
+              <div class="bar"><b></b><b></b><b></b></div>
+              <div class="body">
+                <h4>Quarterly report</h4>
+                <p class="mark">Revenue grew eighteen percent.</p>
+                <p>Next review on Friday morning.</p>
+                <div class="chart"><s style="--h:34%"></s><s style="--h:58%"></s><s style="--h:46%"></s><s style="--h:82%"></s><s style="--h:70%"></s><s style="--h:96%"></s></div>
+              </div>
+            </div>
+            <div class="window w-note">
+              <div class="bar"><b></b><b></b><b></b></div>
+              <div class="body">
+                <h4>Ship list</h4>
+                <ul><li>Installer</li><li>Portable exe</li><li>Release notes</li></ul>
+              </div>
+            </div>
+            <div class="taskbar"><span></span><span></span><span></span><span class="tray"></span></div>
+          </div>
+          <div class="marquee" id="marquee" hidden><output id="marquee-size"></output></div>
+          <div class="cursor" id="cursor" hidden></div>
+          <div class="flash" id="flash"></div>
+          <div class="result" id="result" hidden>
+            <div class="shot-card" id="shot-card"></div>
+          </div>
+          <p class="hint" id="hint">Drag anywhere to capture</p>
+        </div>
+        <div class="tools" id="tools" hidden>
+          <div class="swatches" id="demo-swatches" role="group" aria-label="Background"></div>
+          <button type="button" class="chip" id="demo-tilt" aria-pressed="false">Tilt</button>
+          <button type="button" class="chip" id="demo-again">Capture again</button>
+        </div>
+      </div>
+    </section>
+
+    </div>
+
+    <section class="keys-band" aria-label="Keyboard shortcuts">
+      <div class="key-row" data-key="1"><span><kbd>Alt</kbd><kbd>Shift</kbd><kbd>1</kbd></span>Fullscreen</div>
+      <div class="key-row" data-key="2"><span><kbd>Alt</kbd><kbd>Shift</kbd><kbd>2</kbd></span>Window</div>
+      <div class="key-row" data-key="3"><span><kbd>Alt</kbd><kbd>Shift</kbd><kbd>3</kbd></span>Region</div>
+      <div class="key-row" data-key="4"><span><kbd>Alt</kbd><kbd>Shift</kbd><kbd>4</kbd></span>Copy text</div>
+    </section>
+
+    <section class="stats" aria-label="At a glance">
+      <div><b data-count="12">12</b><span>markup tools</span></div>
+      <div><b data-count="18">18</b><span>gradient backgrounds</span></div>
+      <div><b><i data-count="3.4" data-places="1" style="font-style:normal">3.4</i><small>MB</small></b><span>the Rust app</span></div>
+      <div><b data-count="0">0</b><span>accounts or uploads</span></div>
+    </section>
+
+    <section class="pen" id="pen">
+      <div class="pen-stage" id="pen-stage">
+        <p>Stop <span data-pen="strike">describing</span> your screen.<br><span data-pen="circle">Show</span> it, <span data-pen="underline">mark</span> it, and <span data-pen="note" data-note="send!">send it.</span></p>
+        <svg id="pen-art" aria-hidden="true"></svg>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <header class="section-head">
+        <p class="eyebrow">Features</p>
+        <h2>Everything between<br>the hotkey and the paste.</h2>
+      </header>
+
+      <div class="bento">
+        <article class="tile annotate">
+          <div class="art">
+            <div class="sheet">
+              <i></i><i></i><i class="short"></i>
+              <div class="bars"><s></s><s></s><s></s><s></s></div>
+              <svg viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true">
+                <path class="draw" d="M96 66 C 150 92, 205 118, 252 142"/>
+                <path class="draw d2" d="M224 142 L 254 143 L 244 115"/>
+                <ellipse class="draw d3" cx="318" cy="160" rx="54" ry="66"/>
+              </svg>
+              <span class="step">1</span>
+            </div>
+          </div>
+          <h3>Mark it up</h3>
+          <p>Arrows, shapes, numbered steps, text, highlight, pixelate and blur. Edits stay editable until you export.</p>
+        </article>
+
+        <article class="tile backgrounds">
+          <div class="art"><div class="stagelet" id="stagelet"><div class="mini"></div></div><div class="swatches" id="bento-swatches" role="group" aria-label="Try a background"></div></div>
+          <h3>Frame it</h3>
+          <p>Gradients, colours, wallpapers, padding, corners and shadows.</p>
+        </article>
+
+        <article class="tile tilt" id="tilt-tile">
+          <div class="art"><div class="tilt-card" id="tilt-card"><i></i><i></i><i class="short"></i></div></div>
+          <h3>Tilt in 3D</h3>
+          <p>Move your pointer over this card.</p>
+        </article>
+
+        <article class="tile ocr">
+          <div class="art"><p><span>Copy words</span></p><p><span>straight out of</span></p><p><span>any picture.</span></p><b>Copied</b></div>
+          <h3>Copy text</h3>
+          <p>Uses the OCR built into Windows.</p>
+        </article>
+
+        <article class="tile loupe">
+          <div class="art"><canvas id="loupe" width="240" height="130" aria-label="Magnifier demo"></canvas><output id="loupe-hex">#8FA863</output></div>
+          <h3>Pixel loupe</h3>
+          <p>Aim precisely. Press C to copy the colour.</p>
+        </article>
+
+        <article class="tile pin">
+          <div class="art" id="pin-area"><div class="pinned" id="pinned"><span></span>drag me</div></div>
+          <h3>Pin on top</h3>
+          <p>Keep a shot floating while you work.</p>
+        </article>
+
+        <article class="tile redact">
+          <div class="art">
+            <p>Contact: <span class="pixels">sample@example.com</span></p>
+            <p>Order: <span class="pixels">4481 0093</span></p>
+          </div>
+          <h3>Hide what is private</h3>
+          <p>Pixelate or blur before it leaves your PC.</p>
+        </article>
+
+        <article class="tile library">
+          <div class="art"><div class="thumbs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+          <h3>Your library</h3>
+          <p>Every past capture in one window, ready to copy or edit.</p>
+        </article>
+
+        <article class="tile private">
+          <div class="art"><strong>0</strong><span>uploads<br>accounts<br>trackers</span></div>
+          <h3>Stays on your machine</h3>
+          <p>Screenshots go only where you send them.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="inside" id="inside">
+      <div class="pin-box">
+        <div class="pin-copy">
+          <p class="eyebrow">Inside a shot</p>
+          <h2>Six layers,<br>one PNG.</h2>
+          <p class="sub">Scroll to take a finished screenshot apart.</p>
+          <ol class="layer-list">
+            <li><b>Background</b><span>A gradient, a colour, a wallpaper or your own picture.</span></li>
+            <li><b>Shadow</b><span>Soft, long, glow or crisp.</span></li>
+            <li><b>Your capture</b><span>The original pixels, never overwritten.</span></li>
+            <li><b>Redaction</b><span>Pixelate or blur what should not leave your PC.</span></li>
+            <li><b>Markup</b><span>Arrows, steps and text that stay editable.</span></li>
+            <li><b>Watermark</b><span>Optional, tiled and tilted, with your own words.</span></li>
+          </ol>
+        </div>
+        <div class="iso-view" aria-hidden="true">
+          <div class="iso" id="iso">
+            <div class="l-bg"></div>
+            <div class="l-shadow"></div>
+            <div class="l-shot"><div class="mini-window"><i></i><i></i><i></i><s></s><s></s><s></s></div></div>
+            <div class="l-blur"><span></span></div>
+            <div class="l-marks">
+              <svg viewBox="0 0 520 357">
+                <path d="M196 120C250 140 300 170 344 204M312 206l34 0-5-33"/>
+                <ellipse cx="398" cy="240" rx="72" ry="66"/>
+                <circle cx="182" cy="108" r="21"/><text x="182" y="117">1</text>
+              </svg>
+            </div>
+            <div class="l-water"><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b><b>Screenstop</b></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="showcase" id="showcase">
+      <div class="pin-box">
+        <header>
+          <p class="eyebrow">Showcase</p>
+          <h2>Straight from the app.</h2>
+        </header>
+        <div class="reel-view">
+          <div class="reel" id="reel">
+            <img src="assets/capture.webp" width="1600" height="900" alt="A desktop screenshot as it was captured" data-name="Capture" data-caption="The screen, exactly as it was.">
+            <img src="assets/editor.webp" width="1164" height="741" alt="The editor with a circle, an arrow and a note on the screenshot" data-name="Editor" data-caption="Tools on top, styling on the side, your shot in the middle.">
+            <img src="assets/framed.webp" width="1600" height="958" alt="The marked-up screenshot framed on a pink to teal gradient" data-name="Framed" data-caption="One click turns a plain capture into something you can post.">
+            <img src="assets/camera.webp" width="1600" height="1084" alt="The screenshot tilted in 3D with a glass border and watermark" data-name="3D camera" data-caption="Tilt, turn and roll, with a glass border and a watermark.">
+            <img src="assets/editor-light.webp" width="1164" height="741" alt="The editor in light mode" data-name="Light mode" data-caption="Light, dark, or whatever Windows is set to.">
+            <img src="assets/settings.png" width="764" height="561" alt="The settings window" data-name="Settings" data-caption="A few settings, laid out plainly.">
+          </div>
+          <div class="frame" id="frame" aria-hidden="true"></div>
+        </div>
+        <div class="reel-info" aria-live="polite">
+          <output id="reel-number">01 / 06</output>
+          <b id="reel-name">Capture</b>
+          <p id="reel-caption">The screen, exactly as it was.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="waves" id="backgrounds">
+      <header>
+        <p class="eyebrow">Backgrounds</p>
+        <h2>Pick a mood.</h2>
+        <p class="sub">All 18 gradients that ship with the app. Drag to flick through them.</p>
+      </header>
+      <div class="wave-box"><canvas id="wave" aria-label="A waving strip of the gradient backgrounds"></canvas></div>
+    </section>
+
+    <section class="section" id="tools">
+      <header class="section-head">
+        <p class="eyebrow">Toolbox</p>
+        <h2>Grab a tool.<br>Throw it around.</h2>
+      </header>
+      <div class="toybox" id="toybox">
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l12 9-6 1 3 6-3 1.5-3-6-3 4z"/></svg>Select</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg>Rectangle</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Circle</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5"/></svg>Line</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M9 5h10v10"/></svg>Arrow</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16c3-8 6-8 8-3s5 4 10-6"/></svg>Draw</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 9l2.5-1.5V16"/></svg>Step</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Text</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 15l8-11 4 3-8 11H7z"/></svg>Highlight</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM9.5 9.5h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z"/></svg>Pixelate</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg>Blur</div>
+        <div class="chip-body"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1" fill="currentColor"/></svg>Solid</div>
+      </div>
+      <div class="toy-actions"><button class="chip" id="shake" type="button">Shake the box</button></div>
+    </section>
+
+    <section class="section" id="versions">
+      <header class="section-head">
+        <p class="eyebrow">Two builds</p>
+        <h2>One app, written twice.</h2>
+        <p class="sub">The Rust version is a port of the C# one. Pick the one that suits your PC.</p>
+      </header>
+      <div class="versions">
+        <article>
+          <h3>Rust</h3>
+          <p class="big">Small and self-contained</p>
+          <ul><li>A few megabytes</li><li>Nothing else to install</li><li>Win32 and tiny-skia</li></ul>
+        </article>
+        <article>
+          <h3>C#</h3>
+          <p class="big">The original</p>
+          <ul><li>.NET 8, WPF and SkiaSharp</li><li>Installer uses the .NET 8 Desktop Runtime</li><li>Portable exe brings its own</li></ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section download" id="download">
+      <header class="section-head">
+        <p class="eyebrow">Download <span id="version"></span></p>
+        <h2>Free. No sign-up.</h2>
+      </header>
+      <div class="downloads">
+        <a class="dl primary" data-asset="^Screenstop-Rust-Setup-" href="https://github.com/ahmrafi22/Screenstop/releases/latest"><b>Rust installer</b><small>Recommended</small></a>
+        <a class="dl" data-asset="^Screenstop-Rust-[\d.]+-portable" href="https://github.com/ahmrafi22/Screenstop/releases/latest"><b>Rust portable</b><small>Single exe</small></a>
+        <a class="dl" data-asset="^Screenstop-Setup-" href="https://github.com/ahmrafi22/Screenstop/releases/latest"><b>C# installer</b><small>Needs .NET 8</small></a>
+        <a class="dl" data-asset="^Screenstop-[\d.]+-portable" href="https://github.com/ahmrafi22/Screenstop/releases/latest"><b>C# portable</b><small>Single exe</small></a>
+      </div>
+      <p class="fine">The builds are not code-signed, so Windows SmartScreen may warn you the first time. <a href="https://github.com/ahmrafi22/Screenstop/releases">All releases</a></p>
+    </section>
+
+    <section class="section faq" id="faq">
+      <header class="section-head">
+        <p class="eyebrow">Questions</p>
+        <h2>Before you download.</h2>
+      </header>
+      <details><summary>Is it really free?</summary><p>Yes. There is no paid tier, no account and no sign-up.</p></details>
+      <details><summary>Does anything leave my computer?</summary><p>Screenshots are never uploaded. The app only goes online if you choose to download a wallpaper pack.</p></details>
+      <details><summary>Which one should I install?</summary><p>Start with Rust: it is a few megabytes and needs nothing else. The C# app is the original, and its installer uses the .NET 8 Desktop Runtime.</p></details>
+      <details><summary>Why does Windows warn me?</summary><p>The builds are not code-signed, so SmartScreen does not recognise them yet. The source and the build steps are on GitHub if you would rather build it yourself.</p></details>
+      <details><summary>Can I have both installed?</summary><p>Yes. They install to separate folders and keep separate settings. Only run one at a time, because they use the same shortcuts.</p></details>
+    </section>
+  </main>
+
+  <footer>
+    <span class="brand"><img src="assets/icon.svg" alt="" width="22" height="22"> Screenstop</span>
+    <a href="https://github.com/ahmrafi22/Screenstop">Source on GitHub</a>
+  </footer>
+
+  <script src="main.js"></script>
+  <script src="effects.js"></script>
+</body>
+</html>
