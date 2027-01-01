@@ -46,6 +46,8 @@ a { color: inherit; }
 .nav nav { display: flex; gap: 22px; margin-left: 18px; }
 .nav nav a, .ghost { color: var(--muted); text-decoration: none; font-size: 14px; }
 .nav nav a:hover, .ghost:hover { color: var(--cream); }
+.nav a { white-space: nowrap; }
+@media (max-width: 800px) { .nav nav { display: none; } }
 .nav-end { margin-left: auto; display: flex; align-items: center; gap: 18px; }
 
 /* ---------- buttons ---------- */
